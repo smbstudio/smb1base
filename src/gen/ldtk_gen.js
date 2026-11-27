@@ -4,11 +4,29 @@ const LDTK_VERSION = "1.5.3";
 const LDTK_AREAS = ["water", "ground", "underground", "castle"];
 const LDTK_ENUM_NAMES = ["MetatileBehavior", "EnemyId", "AreaType", "ScrollMode", "Music", "WorldBehavior", "EntranceStyle"];
 const LDTK_LANDFORM_LAYER = "Landform";
+const LDTK_ENEMY_LAYER = "Enemies";
+const LDTK_ENEMY_TAG = "enemy";
+const LDTK_GRID = 16;
+
+// Constants from inc/constants.inc that get their own placeable entity. Objects only the game spawns
+// (frenzies, bowser flame, cannon bullet bills, power-ups, vine, flags) are left out.
+const LDTK_PLACEABLE_ENEMIES = [
+  "GreenKoopa", "RedKoopa", "GreenParatroopaJump", "RedParatroopa", "GreenParatroopaFly", "BuzzyBeetle",
+  "Goomba", "HammerBro", "PiranhaPlant", "Bloober", "GreyCheepCheep", "RedCheepCheep", "Podoboo", "Lakitu",
+  "Spiny", "ShortFirebar_CW", "ShortFirebar_CWFast", "ShortFirebar_CCW", "ShortFirebar_CCWFast",
+  "LongFirebar_CW", "BalancePlatformObject", "VerticalPlatformObject", "LargeLiftUpPlatformObject", "LargeLiftDownPlatformObject",
+  "HorizontalPlatformObject", "DropPlatformObject", "RightPlatformObject", "SmallLiftUpPlatformObject", "SmallLiftDownPlatformObject",
+  "Bowser", "JumpspringObject", "RetainerObject",
+];
 
 const ldtkTilesetUid = area => 1000001 + LDTK_AREAS.indexOf(area);
 const ldtkEnumUid = name => 1000101 + LDTK_ENUM_NAMES.indexOf(name);
 const ldtkGroupUid = setIndex => 1000201 + setIndex;
 const ldtkRuleUid = (setIndex, n) => 2000000 + setIndex * 1000 + n;
+// Placed entities refer to these, so they come from the enemy id rather than the list position
+const ldtkEnemyUid = value => 1000300 + value;
+const ldtkEnemyFieldUid = (value, n) => 1100000 + value * 10 + n;
+const LDTK_ENEMY_LAYER_UID = 1000401;
 
 const LDTK_STATIC_ENUMS = {
   AreaType: LDTK_AREAS,
@@ -67,10 +85,16 @@ function ldtkBuildContext(metatilesJsonText, constantsText) {
   const ids = new Set(metatiles.map(m => m.id));
   for (const id of ids) if (id > 255) throw new Error("metatile id " + id + " doesn't fit the 16x16 tileset");
   const resolved = landformBuildSets(json.landforms, ids);
+  const enemies = ldtkParseEnemies(constantsText);
   return {
     metatiles,
+    placeableEnemies: LDTK_PLACEABLE_ENEMIES.map(name => {
+      const e = enemies.find(e => e.name === name);
+      if (!e) throw new Error("enemy " + name + " is not in inc/constants.inc");
+      return e;
+    }),
     landforms: json.landforms.map((l, i) => ({ id: l.id, name: l.name, tiles: resolved[i] })),
-    enemies: ldtkParseEnemies(constantsText),
+    enemies,
     behaviors: [...new Set(metatiles.map(m => m.behavior).filter(Boolean))],
   };
 }
@@ -100,6 +124,88 @@ function ldtkTilesetDef(ctx, area) {
     })),
     customData: [], savedSelections: [], cachedPixelData: null,
   };
+}
+
+function ldtkFieldDef(identifier, uid, kind, opts = {}) {
+  const enumName = kind.startsWith("gen_") ? kind.slice(4) : null;
+  const isRef = kind === "EntityRef";
+  return {
+    identifier, doc: null, uid,
+    __type: enumName ? "LocalEnum." + kind : kind,
+    type: enumName ? `F_Enum(${ldtkEnumUid(enumName)})` : "F_" + kind,
+    isArray: false, canBeNull: opts.nullable ?? false, arrayMinLength: null, arrayMaxLength: null,
+    editorDisplayMode: isRef ? "RefLinkBetweenCenters" : "NameAndValue", editorDisplayScale: 1,
+    editorDisplayPos: "Beneath", editorLinkStyle: "CurvedArrow", editorDisplayColor: null,
+    editorAlwaysShow: false, editorShowInWorld: true, editorCutLongValues: true,
+    editorTextSuffix: null, editorTextPrefix: null, useForSmartColor: false, exportToToc: false,
+    searchable: false, max: null, regex: null, acceptFileTypes: null, textLanguageMode: null,
+    symmetricalRef: false, autoChainRef: false, allowOutOfLevelRef: isRef,
+    allowedRefs: isRef ? "OnlySpecificEntity" : "Any", allowedRefsEntityUid: opts.refUid ?? null,
+    allowedRefTags: [], tilesetUid: null,
+    min: opts.min ?? null,
+    defaultOverride: opts.default === undefined ? null : { id: "V_" + (enumName ? "String" : kind), params: [opts.default] },
+  };
+}
+
+function ldtkEntityDef(identifier, uid, color, fields, opts = {}) {
+  return {
+    identifier, uid, tags: opts.tags ?? [], exportToToc: false, allowOutOfBounds: false, doc: null,
+    width: LDTK_GRID, height: LDTK_GRID, resizableX: !!opts.resizable, resizableY: !!opts.resizable,
+    minWidth: null, maxWidth: null, minHeight: null, maxHeight: null, keepAspectRatio: false,
+    tileOpacity: 1, fillOpacity: 0.25, lineOpacity: 1, hollow: false, color, renderMode: "Rectangle",
+    showName: true, tilesetId: null, tileRenderMode: "FitInside", tileRect: null, uiTileRect: null,
+    nineSliceBorders: [], maxCount: 0, limitScope: "PerLevel", limitBehavior: "MoveLastOne",
+    pivotX: 0, pivotY: 0, fieldDefs: fields,
+  };
+}
+
+function ldtkEnemyDef(enemy) {
+  const fields = ["hardMode", "respawn"].map((name, n) =>
+    ldtkFieldDef(name, ldtkEnemyFieldUid(enemy.value, n), "Bool", { default: false }));
+  return ldtkEntityDef("gen_" + enemy.name, ldtkEnemyUid(enemy.value), "#E0504B", fields,
+    { tags: [LDTK_ENEMY_TAG] });
+}
+
+function ldtkLayerDef(identifier, uid, type, extra = {}) {
+  return {
+    identifier, uid, type, __type: type, doc: null, uiColor: null, gridSize: LDTK_GRID,
+    guideGridWid: 0, guideGridHei: 0, displayOpacity: 1, inactiveOpacity: 0.6, hideInList: false,
+    hideFieldsWhenInactive: true, canSelectWhenInactive: true, renderInWorldView: true,
+    pxOffsetX: 0, pxOffsetY: 0, parallaxFactorX: 0, parallaxFactorY: 0, parallaxScaling: true,
+    requiredTags: [], excludedTags: [], autoTilesKilledByOtherLayerUid: null, uiFilterTags: [],
+    useAsyncRender: false, intGridValues: [], intGridValuesGroups: [], autoRuleGroups: [],
+    autoSourceLayerDefUid: null, tilesetDefUid: null, autoTilesetDefUid: null, tilePivotX: 0, tilePivotY: 0,
+    biomeFieldUid: null, ...extra,
+  };
+}
+
+function ldtkLayerInstance(def, level, iid, extra = {}) {
+  return {
+    __identifier: def.identifier, __type: def.type, __cWid: level.pxWid / LDTK_GRID,
+    __cHei: level.pxHei / LDTK_GRID, __gridSize: LDTK_GRID, __opacity: 1, __pxTotalOffsetX: 0,
+    __pxTotalOffsetY: 0, __tilesetDefUid: null, __tilesetRelPath: null, iid, levelId: level.uid,
+    layerDefUid: def.uid, pxOffsetX: 0, pxOffsetY: 0, visible: true, optionalRules: [], intGridCsv: [],
+    autoLayerTiles: [], seed: 1000, overrideTilesetUid: null, gridTiles: [], entityInstances: [], ...extra,
+  };
+}
+
+// Adds the enemy layer on top of the others, in the layer defs and in every level, if it isn't there yet
+function ldtkEnsureEnemyLayer(project) {
+  const layers = project.defs.layers;
+  let def = layers.find(l => l.identifier === LDTK_ENEMY_LAYER);
+  if (!def) {
+    def = ldtkLayerDef(LDTK_ENEMY_LAYER, LDTK_ENEMY_LAYER_UID, "Entities", { uiColor: "#E0504B" });
+    layers.unshift(def);
+  }
+  def.requiredTags = [LDTK_ENEMY_TAG];
+  for (const l of layers) {
+    if (l !== def && l.type === "Entities" && !l.excludedTags.includes(LDTK_ENEMY_TAG)) l.excludedTags.push(LDTK_ENEMY_TAG);
+  }
+  for (const level of project.levels) {
+    if (level.layerInstances.some(i => i.layerDefUid === def.uid)) continue;
+    const iid = `00000000-0000-4000-9000-${String(level.uid).padStart(12, "0")}`;
+    level.layerInstances.splice(layers.indexOf(def), 0, ldtkLayerInstance(def, level, iid));
+  }
 }
 
 // render the metatiles as pngs with bg as transparent to be used as the tilesets
@@ -213,6 +319,9 @@ function ldtkApplyGenerated(project, ctx) {
   defs.tilesets = [...LDTK_AREAS.map(a => ldtkTilesetDef(ctx, a)), ...defs.tilesets.filter(t => !ldtkIsGen(t))];
   defs.enums = [...LDTK_ENUM_NAMES.map(n => ldtkEnumDef(ctx, n)), ...defs.enums.filter(e => !ldtkIsGen(e))];
 
+  defs.entities = [...ctx.placeableEnemies.map(ldtkEnemyDef), ...defs.entities.filter(e => !ldtkIsGen(e))];
+  ldtkEnsureEnemyLayer(project);
+
   const layer = defs.layers.find(l => l.identifier === LDTK_LANDFORM_LAYER);
   if (!layer) throw new Error(`The .ldtk has no "${LDTK_LANDFORM_LAYER}" layer to put the landform rules on`);
   for (const l of defs.layers) l.autoRuleGroups = l.autoRuleGroups.filter(g => !ldtkIsGen(g));
@@ -236,7 +345,8 @@ function ldtkSerialize(project) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    LDTK_VERSION, LDTK_AREAS, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER,
+    LDTK_VERSION, LDTK_AREAS, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
+    LDTK_PLACEABLE_ENEMIES, ldtkFieldDef, ldtkEntityDef, ldtkLayerDef, ldtkLayerInstance,
     ldtkTilesetUid, ldtkEnumUid, ldtkGroupUid, ldtkRuleUid,
     ldtkParseEnemies, ldtkParsePalettes, ldtkBuildContext, ldtkRenderTileset,
     ldtkMinimizeMasks, ldtkApplyGenerated, ldtkSerialize,
