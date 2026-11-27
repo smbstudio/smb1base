@@ -1,3 +1,5 @@
+; Declarations can't be inside the include guard
+.jsinput objectsFile, "objects/objects.json"
 
 .ifndef __CONSTANTS_INC
 __CONSTANTS_INC = 1
@@ -85,52 +87,32 @@ VictoryMusic          = %00000100
 GameOverMusic         = %00000010
 DeathMusic            = %00000001
 
-;enemy object constants 
-GreenKoopa            = $00
-BuzzyBeetle           = $02
-RedKoopa              = $03
-HammerBro             = $05
-Goomba                = $06
-Bloober               = $07
-BulletBill_FrenzyVar  = $08
-GreyCheepCheep        = $0a
-RedCheepCheep         = $0b
-Podoboo               = $0c
-PiranhaPlant          = $0d
-GreenParatroopaJump   = $0e
-RedParatroopa         = $0f
-GreenParatroopaFly    = $10
-Lakitu                = $11
-Spiny                 = $12
-FlyCheepCheepFrenzy   = $14
-FlyingCheepCheep      = $14
-BowserFlame           = $15
-Fireworks             = $16
-BBill_CCheep_Frenzy   = $17
-Stop_Frenzy           = $18
-Bowser                = $2d
-PowerUpObject         = $2e
-VineObject            = $2f
-FlagpoleFlagObject    = $30
-StarFlagObject        = $31
-JumpspringObject      = $32
-BulletBill_CannonVar  = $33
-RetainerObject        = $35
-TallEnemy             = $09
-ShortFirebar_CW                 = $1b
-ShortFirebar_CWFast             = $1c
-ShortFirebar_CCW                = $1d
-ShortFirebar_CCWFast            = $1e
-LongFirebar_CW                  = $1f
-BalancePlatformObject           = $24
-VerticalPlatformObject          = $25
-LargeLiftUpPlatformObject       = $26
-LargeLiftDownPlatformObject     = $27
-HorizontalPlatformObject        = $28
-DropPlatformObject              = $29
-RightPlatformObject             = $2a
-SmallLiftUpPlatformObject       = $2b
-SmallLiftDownPlatformObject     = $2c
+; Enemy object ids are defined in objects/objects.json
+.jsbegin
+const objects = JSON.parse(objectsFile.text).objects;
+if (!Array.isArray(objects)) throw new Error("objects.json \"objects\" must be an array of entries");
+const names = new Set();
+const ids = new Set();
+objects.forEach((object, index) => {
+  const fail = message => {
+    const what = typeof object?.name === "string" ? ` (${object.name})` : "";
+    throw new Error(`objects.json object ${index + 1}${what}: ${message}`);
+  };
+  if (object === null || typeof object !== "object" || Array.isArray(object)) fail("expected an object");
+  if (!Number.isInteger(object.id) || object.id < 0 || object.id > 255) fail("id must be an integer in 0-255");
+  if (ids.has(object.id)) fail("duplicate id");
+  ids.add(object.id);
+  if (object.aliases !== undefined && !Array.isArray(object.aliases)) fail("aliases must be an array");
+  for (const name of [object.name, ...(object.aliases ?? [])]) {
+    if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail("names must be identifier strings");
+    if (names.has(name)) fail(`duplicate name ${name}`);
+    names.add(name);
+    a.assign(name, object.id);
+  }
+  // The frames are checked against the metasprites in src/metasprite.s
+  if (!Array.isArray(object.frames)) fail("frames must be an array of metasprite names");
+});
+.jsend
 ; powerup constants
 PowerMushroom = $00
 FireFlower    = $01

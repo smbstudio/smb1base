@@ -19,7 +19,7 @@
 .jsinput chrfiles, "chr/bg_*.chr"
 .jsinput ldtkfile, "levels/project.ldtk"
 .jsinput metatilefile, "metatiles/metatiles.json"
-.jsinput constantsfile, "inc/constants.inc"
+.jsinput objectsfile, "objects/objects.json"
 .jsinput resetfile, "src/reset.s"
 ; Globs so that a missing file is an empty list instead of an error
 .jsinput stampfiles, "build/ldtk_tools*.stamp"
@@ -52,7 +52,7 @@ function hashText(text) {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
-const ctx = ldtkBuildContext(metatilefile.text, constantsfile.text);
+const ctx = ldtkBuildContext(metatilefile.text, objectsfile.text);
 const palettes = ldtkParsePalettes(resetfile.text);
 const chr = ["common", ...LDTK_AREAS].map(name => Array.from(chrBytes("bg_" + name)));
 const code = [landformsource, chrtoolssource, ldtkgensource].map(f => f.text.replace(/\r/g, ""));

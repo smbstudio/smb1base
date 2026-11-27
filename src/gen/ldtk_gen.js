@@ -8,7 +8,7 @@ const LDTK_ENEMY_LAYER = "Enemies";
 const LDTK_ENEMY_TAG = "enemy";
 const LDTK_GRID = 16;
 
-// Constants from inc/constants.inc that get their own placeable entity. Objects only the game spawns
+// Objects from objects/objects.json that get their own placeable entity. Objects only the game spawns
 // (frenzies, bowser flame, cannon bullet bills, power-ups, vine, flags) are left out.
 const LDTK_PLACEABLE_ENEMIES = [
   "GreenKoopa", "RedKoopa", "GreenParatroopaJump", "RedParatroopa", "GreenParatroopaFly", "BuzzyBeetle",
@@ -45,17 +45,11 @@ const LDTK_NES_RGB = [
 
 const ldtkHex = s => parseInt(String(s).replace("$", ""), 16);
 
-// Enemy ids come from the constants in inc/constants.inc so the enum can't drift from the game
-function ldtkParseEnemies(constantsText) {
-  const byValue = new Map();
-  let inSection = false;
-  for (const line of constantsText.split(/\r?\n/)) {
-    if (/^;\s*enemy object constants/i.test(line)) inSection = true;
-    else if (/^;/.test(line) && inSection) break;
-    const m = inSection && /^(\w+)\s*=\s*\$([0-9a-fA-F]+)/.exec(line);
-    if (m) byValue.set(parseInt(m[2], 16), m[1]);
-  }
-  return [...byValue].sort((a, b) => a[0] - b[0]).map(([value, name]) => ({ name, value }));
+// Enemy ids come from objects/objects.json, the same file the game's constants are generated from
+function ldtkParseEnemies(objectsJsonText) {
+  return JSON.parse(objectsJsonText).objects
+    .map(o => ({ name: o.name, value: o.id }))
+    .sort((a, b) => a.value - b.value);
 }
 
 // First 16 bytes (the BG palettes) of each area's PaletteData block in src/reset.s
@@ -77,7 +71,7 @@ function ldtkParsePalettes(resetText) {
 }
 
 // Everything generated comes from these three inputs
-function ldtkBuildContext(metatilesJsonText, constantsText) {
+function ldtkBuildContext(metatilesJsonText, objectsJsonText) {
   const json = JSON.parse(metatilesJsonText);
   const metatiles = json.metatiles.map(m => ({
     ...m, tiles: { tl: ldtkHex(m.tl), tr: ldtkHex(m.tr), bl: ldtkHex(m.bl), br: ldtkHex(m.br) },
@@ -85,12 +79,12 @@ function ldtkBuildContext(metatilesJsonText, constantsText) {
   const ids = new Set(metatiles.map(m => m.id));
   for (const id of ids) if (id > 255) throw new Error("metatile id " + id + " doesn't fit the 16x16 tileset");
   const resolved = landformBuildSets(json.landforms, ids);
-  const enemies = ldtkParseEnemies(constantsText);
+  const enemies = ldtkParseEnemies(objectsJsonText);
   return {
     metatiles,
     placeableEnemies: LDTK_PLACEABLE_ENEMIES.map(name => {
       const e = enemies.find(e => e.name === name);
-      if (!e) throw new Error("enemy " + name + " is not in inc/constants.inc");
+      if (!e) throw new Error("enemy " + name + " is not in objects/objects.json");
       return e;
     }),
     landforms: json.landforms.map((l, i) => ({ id: l.id, name: l.name, tiles: resolved[i] })),

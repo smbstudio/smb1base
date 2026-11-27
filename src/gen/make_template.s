@@ -7,7 +7,7 @@
 .segment "LDTK_PROJECT" :mem 0 :size $100000 :off 0 :out "levels/project.ldtk"
 
 .jsinput metatilefile, "metatiles/metatiles.json"
-.jsinput constantsfile, "inc/constants.inc"
+.jsinput objectsfile, "objects/objects.json"
 .jsinclude "src/gen/landform.js"
 .jsinclude "src/gen/ldtk_gen.js"
 .jsbegin
@@ -144,7 +144,7 @@ const project = {
   worlds: [], dummyWorldIid: fixedIid(3),
 };
 
-ldtkApplyGenerated(project, ldtkBuildContext(metatilefile.text, constantsfile.text));
+ldtkApplyGenerated(project, ldtkBuildContext(metatilefile.text, objectsfile.text));
 const bytes = new TextEncoder().encode(ldtkSerialize(project));
 
 a.segment("LDTK_PROJECT");

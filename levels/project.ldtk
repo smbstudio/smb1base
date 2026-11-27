@@ -7179,13 +7179,6 @@
 						"tileRect": null
 					},
 					{
-						"id": "TallEnemy",
-						"tileId": null,
-						"color": 0,
-						"__tileSrcRect": null,
-						"tileRect": null
-					},
-					{
 						"id": "GreyCheepCheep",
 						"tileId": null,
 						"color": 0,
