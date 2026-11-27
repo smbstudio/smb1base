@@ -21,47 +21,16 @@ const GROUND_TILESET = ldtkTilesetUid("ground");
 const GROUND_PATH = "tilesets/gen_ground.png";
 const UID = { Entities: 1, Foreground: 2, Landform: 3, Background: 5, BackgroundAuto: 6, level: 500 };
 const ENT = {};
-["Enemy", "PipeEntrance", "PipeExit", "Text", "LoopTrigger", "Checkpoint", "Start", "Frenzy", "ScrollLock"].forEach((n, i) => { ENT[n] = 11 + i; });
+["PipeEntrance", "PipeExit", "Text", "LoopTrigger", "Checkpoint", "Start", "Frenzy", "ScrollLock"].forEach((n, i) => { ENT[n] = 11 + i; });
 
 let nextFieldUid = 101;
-function field(identifier, kind, opts = {}) {
-  const enumName = kind.startsWith("gen_") ? kind.slice(4) : null;
-  const isRef = kind === "EntityRef";
-  return {
-    identifier, doc: null, uid: nextFieldUid++,
-    __type: enumName ? "LocalEnum." + kind : kind,
-    type: enumName ? `F_Enum(${ldtkEnumUid(enumName)})` : "F_" + kind,
-    isArray: false, canBeNull: opts.nullable ?? false, arrayMinLength: null, arrayMaxLength: null,
-    editorDisplayMode: isRef ? "RefLinkBetweenCenters" : "NameAndValue", editorDisplayScale: 1,
-    editorDisplayPos: "Beneath", editorLinkStyle: "CurvedArrow", editorDisplayColor: null,
-    editorAlwaysShow: false, editorShowInWorld: true, editorCutLongValues: true,
-    editorTextSuffix: null, editorTextPrefix: null, useForSmartColor: false, exportToToc: false,
-    searchable: false, max: null, regex: null, acceptFileTypes: null, textLanguageMode: null,
-    symmetricalRef: false, autoChainRef: false, allowOutOfLevelRef: isRef,
-    allowedRefs: isRef ? "OnlySpecificEntity" : "Any", allowedRefsEntityUid: isRef ? ENT.PipeExit : null,
-    allowedRefTags: [], tilesetUid: null,
-    min: opts.min ?? null,
-    defaultOverride: opts.default === undefined ? null : { id: "V_" + (enumName ? "String" : kind), params: [opts.default] },
-  };
-}
+const field = (identifier, kind, opts = {}) => ldtkFieldDef(identifier, nextFieldUid++, kind,
+  kind === "EntityRef" ? { ...opts, refUid: ENT.PipeExit } : opts);
 
-function entity(name, color, fields, opts = {}) {
-  const size = opts.size ?? GRID;
-  return {
-    identifier: name, uid: ENT[name], tags: [], exportToToc: false, allowOutOfBounds: false, doc: null,
-    width: size, height: size, resizableX: !!opts.resizable, resizableY: !!opts.resizable,
-    minWidth: null, maxWidth: null, minHeight: null, maxHeight: null, keepAspectRatio: false,
-    tileOpacity: 1, fillOpacity: 0.25, lineOpacity: 1, hollow: false, color, renderMode: "Rectangle",
-    showName: true, tilesetId: null, tileRenderMode: "FitInside", tileRect: null, uiTileRect: null,
-    nineSliceBorders: [], maxCount: 0, limitScope: "PerLevel", limitBehavior: "MoveLastOne",
-    pivotX: 0, pivotY: 0, fieldDefs: fields,
-  };
-}
+const entity = (name, color, fields, opts) => ldtkEntityDef(name, ENT[name], color, fields, opts);
 
 const trigger = { resizable: true };
 const entities = [
-  entity("Enemy", "#E0504B", [field("id", "gen_EnemyId"), field("hardMode", "Bool", { default: false }),
-    field("respawn", "Bool", { default: false })]),
   entity("PipeEntrance", "#4FB84F", [field("exit", "EntityRef", { nullable: true }),
     field("sideways", "Bool", { default: false })], trigger),
   entity("PipeExit", "#2E8B57", [field("style", "gen_EntranceStyle")]),
@@ -87,18 +56,7 @@ const levelFields = [
   [field("worldBehavior", "gen_WorldBehavior", { default: "default" }), "default"],
 ];
 
-function layerDef(identifier, type, extra = {}) {
-  return {
-    identifier, uid: UID[identifier], type, __type: type, doc: null, uiColor: null, gridSize: GRID,
-    guideGridWid: 0, guideGridHei: 0, displayOpacity: 1, inactiveOpacity: 0.6, hideInList: false,
-    hideFieldsWhenInactive: true, canSelectWhenInactive: true, renderInWorldView: true,
-    pxOffsetX: 0, pxOffsetY: 0, parallaxFactorX: 0, parallaxFactorY: 0, parallaxScaling: true,
-    requiredTags: [], excludedTags: [], autoTilesKilledByOtherLayerUid: null, uiFilterTags: [],
-    useAsyncRender: false, intGridValues: [], intGridValuesGroups: [], autoRuleGroups: [],
-    autoSourceLayerDefUid: null, tilesetDefUid: null, autoTilesetDefUid: null, tilePivotX: 0, tilePivotY: 0,
-    biomeFieldUid: null, ...extra,
-  };
-}
+const layerDef = (identifier, type, extra) => ldtkLayerDef(identifier, UID[identifier], type, extra);
 
 // Plain user-owned auto rules (one IntGrid value -> one metatile) so BackgroundAuto isn't empty
 function sampleGroup(uid, name, valueToTile) {
@@ -136,17 +94,14 @@ const layers = [
 const startStyleFieldUid = entities.find(e => e.identifier === "Start").fieldDefs[0].uid;
 const cols = LEVEL_W / GRID, rows = LEVEL_H / GRID;
 const fixedIid = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const levelSize = { uid: UID.level, pxWid: LEVEL_W, pxHei: LEVEL_H };
 const layerInstances = layers.map((def, i) => {
-  const isEntities = def.type === "Entities";
   const hasTileset = def.autoTilesetDefUid || def.tilesetDefUid;
-  return {
-    __identifier: def.identifier, __type: def.type, __cWid: cols, __cHei: rows, __gridSize: GRID, __opacity: 1,
-    __pxTotalOffsetX: 0, __pxTotalOffsetY: 0, __tilesetDefUid: hasTileset ? GROUND_TILESET : null,
-    __tilesetRelPath: hasTileset ? GROUND_PATH : null, iid: fixedIid(100 + i), levelId: UID.level,
-    layerDefUid: def.uid, pxOffsetX: 0, pxOffsetY: 0, visible: true, optionalRules: [],
-    intGridCsv: def.type === "IntGrid" ? new Array(cols * rows).fill(0) : [], autoLayerTiles: [],
-    seed: 1000 + i, overrideTilesetUid: null, gridTiles: [],
-    entityInstances: isEntities ? [{
+  return ldtkLayerInstance(def, levelSize, fixedIid(100 + i), {
+    __tilesetDefUid: hasTileset ? GROUND_TILESET : null,
+    __tilesetRelPath: hasTileset ? GROUND_PATH : null, seed: 1000 + i,
+    intGridCsv: def.type === "IntGrid" ? new Array(cols * rows).fill(0) : [],
+    entityInstances: def.type === "Entities" ? [{
       __identifier: "Start", __grid: [2, rows - 3], __pivot: [0, 0], __tags: [], __tile: null,
       __smartColor: "#3D8BFD", iid: fixedIid(200), width: GRID, height: GRID, defUid: ENT.Start,
       px: [2 * GRID, (rows - 3) * GRID], __worldX: 2 * GRID, __worldY: (rows - 3) * GRID,
@@ -155,7 +110,7 @@ const layerInstances = layers.map((def, i) => {
         defUid: startStyleFieldUid, realEditorValues: [{ id: "V_String", params: ["walk"] }],
       }],
     }] : [],
-  };
+  });
 });
 
 const project = {
