@@ -8,6 +8,13 @@
     "output": "extract_chr.bin",
     "allowJavascript": true
   }, {
+    "name": "ldtk_tools",
+    "sources": ["src/gen/ldtk_tools.s"],
+    "includePaths": ["."],
+    "binIncludePaths": ["."],
+    "output": "ldtk_tools.bin",
+    "allowJavascript": true
+  }, {
     "name": "smb1base",
     "sources": ["src/entrypoint.s"],
     "includePaths": [".", "src"],

@@ -1,0 +1,11 @@
+{
+  "outDir": "../../build",
+  "projects": [{
+    "name": "make_template",
+    "sources": ["make_template.s"],
+    "includePaths": ["../.."],
+    "binIncludePaths": ["../.."],
+    "output": "make_template.bin",
+    "allowJavascript": true
+  }]
+}

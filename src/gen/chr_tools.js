@@ -50,3 +50,14 @@ function buildTile(romChr, e) {
   if (e & SHIFT_UP4) tile.set([...tile.slice(4, 8), 0,0,0,0, ...tile.slice(12, 16), 0,0,0,0]);
   return tile;
 }
+
+// Decodes 16 bytes of 2bpp tile data into 64 color indexes (0-3), row by row
+function decodeTile(tile) {
+  const px = new Uint8Array(64);
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      px[y * 8 + x] = ((tile[y] >> (7 - x)) & 1) | (((tile[y + 8] >> (7 - x)) & 1) << 1);
+    }
+  }
+  return px;
+}
