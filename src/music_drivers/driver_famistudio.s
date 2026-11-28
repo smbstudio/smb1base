@@ -17,8 +17,8 @@
 
 ; IMPORTANT: When you export the single file song data, famistudio will show a log that
 ; contains a list of settings that you MUST configure in order for the engine to work.
-; Replace whatever settings you find in the `build_options.inc` under the `CUSTOM AUDIO CONFIGURATION`
-; section with all of the required settings that famistudio export requires.
+; Replace whatever settings you find in the `build.audio` section of `project_settings.json`
+; with all of the required settings that famistudio export requires.
 
 ; NOTE: If you are using more than one bank for music, then you will need to update the segment layout in `src/segments.s`
 ; Inside you will find a list of lines that look something like
@@ -33,7 +33,7 @@
 ; `src/segments.s`. Add a PRGC_xx bank, a matching DPCM_BANKn segment, and add the PRGC_xx bank to the
 ; AUDIODRV mirror list there too, since each DPCM bank also holds a copy of the driver code.
 ; These must be numbered from 0..n and be in consecutive PRGC banks.
-; Also, you need to set the build_option DPCM_BANK_COUNT to the number of banks you are using.
+; Also, you need to set the build option DPCM_BANK_COUNT to the number of banks you are using.
 
 .define MUSIC_PATH "audio/examples/famistudio"
 .define MUSIC_PROJECT_NAME "disco_mario"

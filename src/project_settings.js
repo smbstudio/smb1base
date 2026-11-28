@@ -1,0 +1,458 @@
+/**
+ * Convert all of the options from the project settings json file into the ASM options
+ * that everything should use. The purpose is to centralize parsing the project options
+ * into the same place.
+ */
+function generateSettings(a, settingsText) {
+  const settings = JSON.parse(settingsText);
+
+  const fail = (path, message) => { throw new Error(`project_settings.json ${path}: ${message}`); };
+  const object = (value, path) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) fail(path, "expected an object");
+    return value;
+  };
+  const array = (value, path, length) => {
+    if (!Array.isArray(value) || value.length !== length) fail(path, `expected an array of ${length} entries`);
+    return value;
+  };
+  const int = (value, path, min, max) => {
+    if (!Number.isInteger(value) || value < min || value > max) fail(path, `expected an integer in ${min}-${max}`);
+    return value;
+  };
+  const byte = (value, path) => {
+    if (typeof value !== "string" || !/^\$[0-9A-F]{2}$/i.test(value)) {
+      fail(path, `expected a hex string from "$00" to "$FF", got ${JSON.stringify(value)}`);
+    }
+    return parseInt(value.slice(1), 16);
+  };
+  const nesColor = (value, path) => {
+    const color = byte(value, path);
+    if (color > 0x3f) fail(path, `NES colors range from "$00" to "$3F", got "${value}"`);
+    if (color === 0x0d) console.log(`warning: project_settings.json ${path}: color $0D is unsafe on some TVs`);
+    return color;
+  };
+  const colors = (value, path, symbol, first = 0) => {
+    array(value, path, 4).forEach((c, i) => a.assign(`${symbol}_${first + i}`, nesColor(c, `${path}[${i}]`)));
+  };
+
+  if (settings.version !== 1) fail("version", "only version 1 is supported");
+
+  // Section names only group the options, the keys are the asm names
+  const options = {};
+  for (const [section, values] of Object.entries(object(settings.build, "build"))) {
+    for (const [name, value] of Object.entries(object(values, `build.${section}`))) {
+      const path = `build.${section}.${name}`;
+      if (Object.hasOwn(options, name)) fail(path, "option is set twice");
+      if (typeof value !== "boolean" && !Number.isInteger(value)) fail(path, "expected true, false or an integer");
+      options[name] = Number(value);
+      a.assign(name, options[name]);
+    }
+  }
+
+  // Worlds and levels are 1 based in the file and 0 based in game (World1 = 0)
+  const game = object(settings.game, "game");
+  const worldCount = int(game.world_count, "game.world_count", 1, 255);
+  a.assign("WORLD_COUNT", worldCount);
+  for (let i = 0; i < worldCount; i++) a.assign(`World${i + 1}`, i);
+  a.assign("STARTING_LIVES", int(game.starting_lives, "game.starting_lives", 1, 128));
+  a.assign("FINAL_WORLD", int(game.final_world, "game.final_world", 1, worldCount) - 1);
+  const hard = object(game.secondary_hard_mode, "game.secondary_hard_mode");
+  a.assign("SECONDARY_HARD_MODE_WORLD", int(hard.world, "game.secondary_hard_mode.world", 1, 256) - 1);
+  a.assign("SECONDARY_HARD_MODE_LEVEL", int(hard.level, "game.secondary_hard_mode.level", 1, 256) - 1);
+  a.assign("BOWSER_HAMMER_WORLD", int(game.bowser_hammer_world, "game.bowser_hammer_world", 1, 256) - 1);
+
+  const physics = object(settings.player?.physics, "player.physics");
+  // The order is the index InitJS computes: 0-4 by speed on the ground or in air, 5-6 swimming
+  const jumpNames = ["standing", "walk", "fast_walk", "run", "full_run", "swim", "swim_whirlpool"];
+  array(physics.jump, "player.physics.jump", jumpNames.length).forEach((jump, i) => {
+    const path = `player.physics.jump[${i}]`;
+    if (object(jump, path).name !== jumpNames[i]) fail(`${path}.name`, `must be "${jumpNames[i]}"`);
+    for (const field of ["jump_force", "fall_force", "y_speed", "init_force"]) {
+      a.assign(`PHYS_${field.toUpperCase()}_${i}`, byte(jump[field], `${path}.${field}`));
+    }
+    if (i >= 1 && i <= 4) a.assign(`PHYS_JUMP_MIN_SPEED_${i}`, byte(jump.min_speed, `${path}.min_speed`));
+  });
+  for (const name of ["run", "walk", "water"]) {
+    const speed = object(physics.max_speed?.[name], `player.physics.max_speed.${name}`);
+    for (const side of ["left", "right"]) {
+      a.assign(`PHYS_MAX_${side.toUpperCase()}_${name.toUpperCase()}`,
+        byte(speed[side], `player.physics.max_speed.${name}.${side}`));
+    }
+  }
+  a.assign("PHYS_AUTOWALK_SPEED", byte(physics.autowalk_right_speed, "player.physics.autowalk_right_speed"));
+  for (const name of ["run", "walk", "fast"]) {
+    a.assign(`PHYS_FRICTION_${name.toUpperCase()}`, byte(physics.friction?.[name], `player.physics.friction.${name}`));
+  }
+
+  // The order is the area type index
+  const areaNames = ["water", "ground", "underground", "castle"];
+  if (!Array.isArray(settings.area_types) || settings.area_types.length !== areaNames.length) {
+    fail("area_types", "there must be exactly 4 area types for now: AreaPointer only has 2 bits for the type " +
+      "and the engine has code specific to each one");
+  }
+  settings.area_types.forEach((area, i) => {
+    const path = `area_types[${i}]`;
+    if (object(area, path).name !== areaNames[i]) fail(`${path}.name`, `must be "${areaNames[i]}"`);
+    a.assign(`AREA_BG_COLOR_${i}`, nesColor(area.background_color, `${path}.background_color`));
+    const symbol = "PAL_" + areaNames[i].toUpperCase();
+    ["bg", "sprite"].forEach((half, h) => {
+      array(area.palette?.[half], `${path}.palette.${half}`, 4).forEach((row, r) =>
+        colors(row, `${path}.palette.${half}[${r}]`, symbol, h * 16 + r * 4));
+    });
+  });
+
+  const palettes = object(settings.palettes, "palettes");
+  for (const name of ["day_snow", "night_snow", "mushroom", "bowser"]) {
+    colors(palettes[name], `palettes.${name}`, "PAL_" + name.toUpperCase());
+  }
+  colors(palettes.bg_color_ctrl, "palettes.bg_color_ctrl", "BG_CTRL_COLOR");
+  for (const name of ["mario", "luigi", "fiery"]) {
+    colors(palettes.player?.[name], `palettes.player.${name}`, "PLAYER_COLOR_" + name.toUpperCase());
+  }
+
+  generateObjects(a, settings);
+  const metatiles = generateMetatiles(a, settings);
+  const metasprites = generateMetasprites(a, settings, options);
+  // Each block has its own assembler object, so the caller passes its own
+  globalThis.settingsTables = {
+    metatiles: a => emitMetatiles(a, metatiles),
+    metasprites: (a, defines) => emitMetasprites(a, defines, metasprites),
+  };
+}
+
+// Enemy object ids
+function generateObjects(a, settings) {
+  const objects = settings.objects;
+  if (!Array.isArray(objects)) throw new Error("project_settings.json \"objects\" must be an array of entries");
+  const names = new Set();
+  const ids = new Set();
+  objects.forEach((object, index) => {
+    const fail = message => {
+      const what = typeof object?.name === "string" ? ` (${object.name})` : "";
+      throw new Error(`project_settings.json object ${index + 1}${what}: ${message}`);
+    };
+    if (object === null || typeof object !== "object" || Array.isArray(object)) fail("expected an object");
+    if (!Number.isInteger(object.id) || object.id < 0 || object.id > 255) fail("id must be an integer in 0-255");
+    if (ids.has(object.id)) fail("duplicate id");
+    ids.add(object.id);
+    if (object.aliases !== undefined && !Array.isArray(object.aliases)) fail("aliases must be an array");
+    for (const name of [object.name, ...(object.aliases ?? [])]) {
+      if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail("names must be identifier strings");
+      if (names.has(name)) fail(`duplicate name ${name}`);
+      names.add(name);
+      a.assign(name, object.id);
+    }
+    // The frames are checked against the metasprites below
+    if (!Array.isArray(object.frames)) fail("frames must be an array of metasprite names");
+  });
+}
+
+// Returns the metatile tables
+function generateMetatiles(a, settings) {
+  // Emit the assembly constants from the same bits used to encode attributes.
+  const flagBits = { 
+    solid: 1 << 0, 
+    climb: 1 << 1, 
+    bump: 1 << 2 
+  };
+  for (const [flag, bit] of Object.entries(flagBits)) {
+    a.assign("MTILE_" + flag.toUpperCase(), bit);
+  }
+
+  const behaviorNames = [
+    "none",
+    "coin", "hidden", "vine",
+    "flagpole", "axe", "jumpspring",
+    "pipe_down_left", "pipe_down_right", "pipe_side_top", "pipe_side_bottom",
+    "brick_item", "brick_coins", "qblock", "bumped",
+    "water",
+  ];
+  behaviorNames.forEach((behavior, value) => {
+    a.assign("MTILE_BEHAVIOR_" + behavior.toUpperCase(), value);
+  });
+
+  const entries = settings.metatiles;
+  if (!Array.isArray(entries)) throw new Error("project_settings.json \"metatiles\" must be an array of entries");
+
+  const tileLabels = {
+    tl: "MTileTopLeft",
+    bl: "MTileBotLeft",
+    tr: "MTileTopRight",
+    br: "MTileBotRight",
+  };
+  const tileTables = Object.fromEntries(Object.keys(tileLabels).map(key => [key, Array(256).fill(0)]));
+  const attributes = Array(256).fill(0);
+  const behaviors = Array(256).fill(0);
+  const ids = new Set();
+
+  entries.forEach((entry, index) => {
+    const name = typeof entry?.name === "string" ? ` (${entry.name})` : "";
+    const id = entry?.id === undefined ? "" : `, id ${JSON.stringify(entry.id)}`;
+    const fail = message => {
+      throw new Error(`project_settings.json metatile ${index + 1}${name}${id}: ${message}`);
+    };
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+      fail("expected an object");
+    }
+    for (const field of ["id", "name", ...Object.keys(tileLabels), "palette", "flags"]) {
+      if (!Object.hasOwn(entry, field)) {
+        fail(`missing field "${field}"`);
+      }
+    }
+
+    if (typeof entry.name !== "string" || !entry.name.trim()) {
+      fail("name must be a nonempty string");
+    }
+    if (!Number.isInteger(entry.id) || entry.id < 0 || entry.id > 255) {
+      fail("id must be an integer in 0-255");
+    }
+    if (ids.has(entry.id)) {
+      fail("duplicate id");
+    }
+    ids.add(entry.id);
+
+    // RenderAreaGraphics reads palette bits from the attribute byte. The vanilla
+    // loader also uses the ID range (e.g. $C0 and up for palette 3).
+    if (!Number.isInteger(entry.palette) || entry.palette < 0 || entry.palette > 3) {
+      fail("palette must be an integer in 0-3");
+    }
+    if ((entry.id >> 6) !== entry.palette) {
+      fail("palette must match the top two bits of the id");
+    }
+
+    for (const [field, table] of Object.entries(tileTables)) {
+      const tile = entry[field];
+      if (typeof tile !== "string" || !/^\$[0-9A-F]{2}$/i.test(tile)) {
+        fail(`${field} must be a hex tile id string from "$00" to "$FF"`);
+      }
+      table[entry.id] = parseInt(tile.slice(1), 16);
+    }
+
+    let attribute = entry.palette << 6;
+    if (!Array.isArray(entry.flags)) fail("flags must be an array");
+    for (const flag of entry.flags) {
+      if (typeof flag !== "string" || !Object.hasOwn(flagBits, flag)) {
+        fail(`unknown flag ${JSON.stringify(flag)}`);
+      }
+      attribute |= flagBits[flag];
+    }
+    attributes[entry.id] = attribute;
+
+    // Optional, defaults to "none"
+    if (entry.behavior !== undefined) {
+      const behavior = behaviorNames.indexOf(entry.behavior);
+      if (behavior < 0) fail(`unknown behavior ${JSON.stringify(entry.behavior)}`);
+      behaviors[entry.id] = behavior;
+    }
+    // HandleClimbing only sees metatiles that are flagged climb
+    if (["flagpole", "vine"].includes(entry.behavior) && !entry.flags.includes("climb")) {
+      fail(`behavior "${entry.behavior}" requires the climb flag`);
+    }
+  });
+
+  return { tileLabels, tileTables, attributes, behaviors };
+}
+
+// Assigns the metasprite ids and returns the table data. The format is described in src/metasprite.s
+function generateMetasprites(a, settings, options) {
+  // Attribute bits, matching SPR_FLIP_H, SPR_FLIP_V and SPR_NO_PALETTE in metasprite_engine.s
+  const SPR_FLIP_H = 0x40;
+  const SPR_FLIP_V = 0x80;
+  const SPR_NO_PALETTE = 0x20;
+
+  const defaultsByObject = settings.object_defaults ?? {};
+  // Game code reads some object palettes directly (e.g. BULLET_PALETTE)
+  for (const [object, defaults] of Object.entries(defaultsByObject)) {
+    if (Number.isInteger(defaults?.palette)) a.assign(`${object}_PALETTE`, defaults.palette);
+  }
+  const entries = settings.metasprites;
+  if (!Array.isArray(entries)) throw new Error("project_settings.json \"metasprites\" must be an array of entries");
+
+  const DEFAULT_FIELDS = ["vram", "bank", "palette", "x_offset", "y_offset", "no_mirror"];
+  const ENTRY_FIELDS = new Set(["object", "frame", "if", "tiles", "sprites", "duplicate", ...DEFAULT_FIELDS]);
+  const hexByte = s => typeof s === "string" && /^\$[0-9A-F]{1,2}$/i.test(s) ? parseInt(s.slice(1), 16) : undefined;
+  const option = name => {
+    if (!Object.hasOwn(options, name)) throw new Error(`project_settings.json: "${name}" is not a build option`);
+    return options[name];
+  };
+
+  const byName = new Map();
+  const out = [];   // {name, left, right, bank} per ID
+  const boxData = [];
+  const spriteData = [];
+  const printIds = option("PRINT_METASPRITE_IDS");
+
+  entries.forEach((entry, index) => {
+    const fail = message => {
+      const what = entry?.object ? ` (${entry.object}${entry.frame ? "_" + entry.frame : ""})` : "";
+      throw new Error(`project_settings.json metasprite ${index + 1}${what}: ${message}`);
+    };
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) fail("expected an object");
+    for (const key of Object.keys(entry)) if (!ENTRY_FIELDS.has(key)) fail(`unknown field "${key}"`);
+    if (typeof entry.object !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.object)) {
+      fail("object must be an identifier string");
+    }
+    if (entry.frame !== undefined && (typeof entry.frame !== "string" || !/^[A-Za-z0-9_]+$/.test(entry.frame))) {
+      fail("frame must be a string of letters, digits and underscores");
+    }
+    if (entry.if !== undefined) {
+      if (typeof entry.if !== "string") fail("if must be a symbol name");
+      if (!option(entry.if)) return;
+    }
+    const name = entry.frame === undefined ? entry.object : `${entry.object}_${entry.frame}`;
+    if (byName.has(name)) fail("duplicate name");
+    const kinds = ["tiles", "sprites", "duplicate"].filter(k => entry[k] !== undefined);
+    if (kinds.length > 1) fail(`only one of ${kinds.join(", ")} may be set`);
+
+    const defaults = defaultsByObject[entry.object] ?? {};
+    const get = (field, fallback) => entry[field] ?? defaults[field] ?? fallback;
+    const vramOf = v => {
+      if (!Number.isInteger(v) || v < 0 || v > 7) fail("vram must be 0-7");
+      return v;
+    };
+    const intOf = (field, fallback) => {
+      const v = get(field, fallback);
+      if (!Number.isInteger(v)) fail(`${field} must be an integer`);
+      return v;
+    };
+    // The vram window's tile offset is only known in src/metasprite_engine.s, so it is added when emitting
+    const tileOf = (t, vram) => {
+      const spec = typeof t === "string" ? { tile: t } : t;
+      if (spec === null || typeof spec !== "object") fail("tile must be a \"$XX\" string or an object");
+      const tile = hexByte(spec.tile);
+      if (tile === undefined || tile > 0x3f) fail(`tile ${JSON.stringify(spec.tile)} must be a hex string from "$00" to "$3F"`);
+      let attr = (spec.flip_h ? SPR_FLIP_H : 0) | (spec.flip_v ? SPR_FLIP_V : 0);
+      if (spec.force_palette !== undefined) {
+        if (!Number.isInteger(spec.force_palette) || spec.force_palette < 0 || spec.force_palette > 3) {
+          fail("force_palette must be 0-3");
+        }
+        attr |= SPR_NO_PALETTE | spec.force_palette;
+      }
+      return { tile, vram, attr };
+    };
+
+    const slot = { name, left: null, right: null, bank: 0xff };
+    if (kinds[0] === "duplicate") {
+      const original = byName.get(entry.duplicate);
+      if (!original) fail(`duplicate ${JSON.stringify(entry.duplicate)} is not an earlier metasprite`);
+      Object.assign(slot, { left: original.left, right: original.right, bank: original.bank });
+    } else if (kinds.length) {
+      const palette = intOf("palette");
+      if (palette < 0 || palette > 3) fail("palette must be 0-3");
+      const vram = vramOf(get("vram", 0));
+      const xOffset = intOf("x_offset", 0);
+      const yOffset = intOf("y_offset", 0);
+      const bank = get("bank", 0xff);
+      if (typeof bank !== "string" && !Number.isInteger(bank)) fail("bank must be a symbol name or an integer");
+      slot.bank = bank;
+
+      if (kinds[0] === "tiles") {
+        if (!Array.isArray(entry.tiles) || entry.tiles.length < 1 || entry.tiles.length > 4) fail("tiles must have 1-4 tiles");
+        const tiles = entry.tiles.map(t => tileOf(t, vram));
+        const x = [xOffset, 8 + xOffset];
+        const y = [8 + yOffset, 24 + yOffset];
+        const pos = [[y[0], x[0]], [y[0], x[1]], [y[1], x[0]], [y[1], x[1]]];
+        const build = mirror => {
+          const sprites = tiles.map((t, i) => ({ ...t, attr: palette | t.attr, pos: pos[i] }));
+          if (mirror) {
+            // Swap each row's columns. A lone bottom tile moves to the bottom right. A single tile is left as is.
+            const flip = s => { s.attr ^= SPR_FLIP_H; };
+            // Everything but the position
+            const swap = (l, r) => {
+              [l.tile, r.tile, l.vram, r.vram, l.attr, r.attr] = [r.tile, l.tile, r.vram, l.vram, r.attr, l.attr];
+            };
+            if (sprites.length >= 2) {
+              swap(sprites[0], sprites[1]);
+              flip(sprites[0]); flip(sprites[1]);
+            }
+            if (sprites.length === 3) {
+              sprites[2].pos = pos[3];
+              flip(sprites[2]);
+            } else if (sprites.length === 4) {
+              swap(sprites[2], sprites[3]);
+              flip(sprites[2]); flip(sprites[3]);
+            }
+          }
+          return sprites.map(s => ({ ...s, y: s.pos[0] & 0xff, x: s.pos[1] & 0xff }));
+        };
+        slot.right = `MetaspriteData_${name}_RIGHT`;
+        slot.left = get("no_mirror", false) ? slot.right : `MetaspriteData_${name}_LEFT`;
+        if (slot.left !== slot.right) boxData.push([slot.left, build(true)]);
+        boxData.push([slot.right, build(false)]);
+      } else {
+        if (!Array.isArray(entry.sprites) || entry.sprites.length < 1 || entry.sprites.length > 64) {
+          fail("sprites must have 1-64 sprites");
+        }
+        const sprites = [];
+        for (const s of entry.sprites) {
+          if (s === null || typeof s !== "object") fail("each sprite must be an object");
+          if (!Number.isInteger(s.x) || !Number.isInteger(s.y)) fail("each sprite needs integer x and y");
+          const t = tileOf(s, s.vram === undefined ? vram : vramOf(s.vram));
+          sprites.push({ ...t, attr: palette | t.attr, y: (s.y + yOffset) & 0xff, x: (s.x + xOffset) & 0xff });
+        }
+        slot.left = slot.right = `MetaspriteData_${name}`;
+        spriteData.push([slot.left, sprites]);
+      }
+    }
+
+    const id = out.length;
+    if (id === 0 && kinds.length) fail("ID 0 must be an empty slot");
+    if (id > 255) fail("more than 256 metasprites");
+    byName.set(name, slot);
+    out.push(slot);
+    a.assign(`METASPRITE_${name}`, id);
+    if (printIds) {
+      const note = kinds[0] === "duplicate" ? ` // (duplicate of ${entry.duplicate})` : "";
+      console.log(`#define METASPRITE_${name} 0x${id.toString(16).padStart(2, "0")}${note}`);
+    }
+  });
+  a.assign("METASPRITES_COUNT", out.length);
+
+  for (const object of settings.objects) {
+    for (const frame of object.frames) {
+      if (!byName.has(frame)) throw new Error(`project_settings.json object ${object.name}: frame ${JSON.stringify(frame)} is not a metasprite`);
+    }
+  }
+
+  return { slots: out, data: [...boxData, ...spriteData] };
+}
+
+// Emits into the current segment and the fixed bank
+function emitMetatiles(a, { tileLabels, tileTables, attributes, behaviors }) {
+  for (const [field, label] of Object.entries(tileLabels)) {
+    a.label(label);
+    a.byte(tileTables[field]);
+  }
+
+  // Level loading and collision code need this table in the fixed bank.
+  a.segment("FIXED");
+  a.label("MTileAttribute");
+  a.byte(attributes);
+  a.label("MTileBehavior");
+  a.byte(behaviors);
+}
+
+// Emits into the current segment. Needs the SPRITE_BANK_N and CHR_* symbols, so it can't run in generateSettings.
+function emitMetasprites(a, defines, { slots: out, data }) {
+  const symbol = name => {
+    if (!(name in defines)) throw new Error(`symbol ${name} is not defined`);
+    return defines[name];
+  };
+  out.forEach((slot, id) => a.assign(`METASPRITE_${id}_BANK`,
+    typeof slot.bank === "string" ? symbol(slot.bank) : slot.bank));
+
+  // Box data first, then free placed sprites, then the pointer tables
+  for (const [label, sprites] of data) {
+    a.label(label);
+    a.byte([sprites.length * 4, ...sprites.flatMap(s => [s.tile | symbol(`SPRITE_BANK_${s.vram}`), s.attr, s.y, s.x])]);
+  }
+  const pointers = side => out.map(s => s[side] ? { op: "sym", sym: s[side] } : { op: "num", num: 0 });
+  a.label("MetaspriteTableLeftLo");
+  a.lobytes(pointers("left"));
+  a.label("MetaspriteTableLeftHi");
+  a.hibytes(pointers("left"));
+  a.label("MetaspriteTableRightLo");
+  a.lobytes(pointers("right"));
+  a.label("MetaspriteTableRightHi");
+  a.hibytes(pointers("right"));
+}

@@ -338,13 +338,13 @@ BGColorCtrl_Addr:
       .byte NightSnowPaletteDataOffset, CastlePaletteDataOffset
 
 BackgroundColors:
-      .byte $22, $22, $0f, $0f ;used by area type if bg color ctrl not set
-      .byte $0f, $22, $0f, $0f ;used by background color control if set
+      .byte AREA_BG_COLOR_0, AREA_BG_COLOR_1, AREA_BG_COLOR_2, AREA_BG_COLOR_3 ;used by area type if bg color ctrl not set
+      .byte BG_CTRL_COLOR_0, BG_CTRL_COLOR_1, BG_CTRL_COLOR_2, BG_CTRL_COLOR_3 ;used by background color control if set
 
 PlayerColors:
-      .byte $22, $16, $27, $18 ;mario's colors
-      .byte $22, $30, $27, $19 ;luigi's colors
-      .byte $22, $37, $27, $16 ;fiery (used by both)
+      .byte PLAYER_COLOR_MARIO_0, PLAYER_COLOR_MARIO_1, PLAYER_COLOR_MARIO_2, PLAYER_COLOR_MARIO_3
+      .byte PLAYER_COLOR_LUIGI_0, PLAYER_COLOR_LUIGI_1, PLAYER_COLOR_LUIGI_2, PLAYER_COLOR_LUIGI_3
+      .byte PLAYER_COLOR_FIERY_0, PLAYER_COLOR_FIERY_1, PLAYER_COLOR_FIERY_2, PLAYER_COLOR_FIERY_3 ;used by both
 
 
 ;-------------------------------------------------------------------------------------
@@ -1070,120 +1070,9 @@ SetVRAMCtrl: VramSelectSource VramSrcColumn ;upload the column list and leave
 ; Remapping IDs in level_vanilla.s could preserve compatibility with existing level editors.
 ; TODO: Page-align the tables to save a cycle on indexed reads.
 
-.jsinput metatileFile, "metatiles/metatiles.json"
+; Generated from project_settings.json by src/project_settings.js
 .pushseg
 .jsbegin
-// Emit the assembly constants from the same bits used to encode attributes.
-const flagBits = { 
-  solid: 1 << 0, 
-  climb: 1 << 1, 
-  bump: 1 << 2 
-};
-for (const [flag, bit] of Object.entries(flagBits)) {
-  a.assign("MTILE_" + flag.toUpperCase(), bit);
-}
-
-const behaviorNames = [
-  "none",
-  "coin", "hidden", "vine",
-  "flagpole", "axe", "jumpspring",
-  "pipe_down_left", "pipe_down_right", "pipe_side_top", "pipe_side_bottom",
-  "brick_item", "brick_coins", "qblock", "bumped",
-  "water",
-];
-behaviorNames.forEach((behavior, value) => {
-  a.assign("MTILE_BEHAVIOR_" + behavior.toUpperCase(), value);
-});
-
-const entries = JSON.parse(metatileFile.text).metatiles;
-if (!Array.isArray(entries)) throw new Error("metatiles.json \"metatiles\" must be an array of entries");
-
-const tileLabels = {
-  tl: "MTileTopLeft",
-  bl: "MTileBotLeft",
-  tr: "MTileTopRight",
-  br: "MTileBotRight",
-};
-const tileTables = Object.fromEntries(Object.keys(tileLabels).map(key => [key, Array(256).fill(0)]));
-const attributes = Array(256).fill(0);
-const behaviors = Array(256).fill(0);
-const ids = new Set();
-
-entries.forEach((entry, index) => {
-  const name = typeof entry?.name === "string" ? ` (${entry.name})` : "";
-  const id = entry?.id === undefined ? "" : `, id ${JSON.stringify(entry.id)}`;
-  const fail = message => {
-    throw new Error(`metatiles.json entry ${index + 1}${name}${id}: ${message}`);
-  };
-  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
-    fail("expected an object");
-  }
-  for (const field of ["id", "name", ...Object.keys(tileLabels), "palette", "flags"]) {
-    if (!Object.hasOwn(entry, field)) {
-      fail(`missing field "${field}"`);
-    }
-  }
-
-  if (typeof entry.name !== "string" || !entry.name.trim()) {
-    fail("name must be a nonempty string");
-  }
-  if (!Number.isInteger(entry.id) || entry.id < 0 || entry.id > 255) {
-    fail("id must be an integer in 0-255");
-  }
-  if (ids.has(entry.id)) {
-    fail("duplicate id");
-  }
-  ids.add(entry.id);
-
-  // RenderAreaGraphics reads palette bits from the attribute byte. The vanilla
-  // loader also uses the ID range (e.g. $C0 and up for palette 3).
-  if (!Number.isInteger(entry.palette) || entry.palette < 0 || entry.palette > 3) {
-    fail("palette must be an integer in 0-3");
-  }
-  if ((entry.id >> 6) !== entry.palette) {
-    fail("palette must match the top two bits of the id");
-  }
-
-  for (const [field, table] of Object.entries(tileTables)) {
-    const tile = entry[field];
-    if (typeof tile !== "string" || !/^\$[0-9A-F]{2}$/i.test(tile)) {
-      fail(`${field} must be a hex tile id string from "$00" to "$FF"`);
-    }
-    table[entry.id] = parseInt(tile.slice(1), 16);
-  }
-
-  let attribute = entry.palette << 6;
-  if (!Array.isArray(entry.flags)) fail("flags must be an array");
-  for (const flag of entry.flags) {
-    if (typeof flag !== "string" || !Object.hasOwn(flagBits, flag)) {
-      fail(`unknown flag ${JSON.stringify(flag)}`);
-    }
-    attribute |= flagBits[flag];
-  }
-  attributes[entry.id] = attribute;
-
-  // Optional, defaults to "none"
-  if (entry.behavior !== undefined) {
-    const behavior = behaviorNames.indexOf(entry.behavior);
-    if (behavior < 0) fail(`unknown behavior ${JSON.stringify(entry.behavior)}`);
-    behaviors[entry.id] = behavior;
-  }
-  // HandleClimbing only sees metatiles that are flagged climb
-  if (["flagpole", "vine"].includes(entry.behavior) && !entry.flags.includes("climb")) {
-    fail(`behavior "${entry.behavior}" requires the climb flag`);
-  }
-});
-
-for (const [field, label] of Object.entries(tileLabels)) {
-  a.label(label);
-  a.byte(tileTables[field]);
-}
-
-// Level loading and collision code need this table in the fixed bank.
-a.segment("FIXED");
-a.label("MTileAttribute");
-a.byte(attributes);
-a.label("MTileBehavior");
-a.byte(behaviors);
+settingsTables.metatiles(a);
 .jsend
 .popseg

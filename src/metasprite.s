@@ -6,7 +6,7 @@
 ; they should be drawn. Every moving character like koopas or mario will have many different metasprites associated
 ; with them for each of the different animation frames.
 ;
-; The metasprites are defined in objects/objects.json and the tables are generated from it at build time,
+; The metasprites are defined in project_settings.json and src/project_settings.js generates the tables from it at build time,
 ; so other tools can read and edit the same file.
 ;
 ; File format
@@ -19,7 +19,7 @@
 ;       chr       - Optional, tools only: sprite CHR in vram 2-3. "enemies" (default), "castle" (CHR_SPR_CASTLE)
 ;                   or "castle_end" (CHR_SPR_CASTLE_END in vram 3)
 ;
-;   "defaults": { NAME: defaults, ... }
+;   "object_defaults": { NAME: defaults, ... }
 ;     Defaults shared by every metasprite with "object": NAME. Any of them can be overridden on a single frame.
 ;       vram      - 0-7 - Sprite window added to each tile (SPRITE_BANK_N). Default 0
 ;                   0   - Mario
@@ -52,181 +52,8 @@
 
 .segment "METASPRITE"
 
-.jsinput objectsFile, "objects/objects.json"
 .jsbegin
-// Attribute bits, matching SPR_FLIP_H, SPR_FLIP_V and SPR_NO_PALETTE in metasprite_engine.s
-const SPR_FLIP_H = 0x40;
-const SPR_FLIP_V = 0x80;
-const SPR_NO_PALETTE = 0x20;
-
-const json = JSON.parse(objectsFile.text);
-const objects = json.defaults ?? {};
-// Game code reads some object palettes directly (e.g. BULLET_PALETTE)
-for (const [object, defaults] of Object.entries(objects)) {
-  if (Number.isInteger(defaults?.palette)) a.assign(`${object}_PALETTE`, defaults.palette);
-}
-const entries = json.metasprites;
-if (!Array.isArray(entries)) throw new Error("objects.json \"metasprites\" must be an array of entries");
-
-const DEFAULT_FIELDS = ["vram", "bank", "palette", "x_offset", "y_offset", "no_mirror"];
-const ENTRY_FIELDS = new Set(["object", "frame", "if", "tiles", "sprites", "duplicate", ...DEFAULT_FIELDS]);
-const hexByte = s => typeof s === "string" && /^\$[0-9A-F]{1,2}$/i.test(s) ? parseInt(s.slice(1), 16) : undefined;
-const symbol = name => {
-  if (!(name in defines)) throw new Error(`symbol ${name} is not defined`);
-  return defines[name];
-};
-
-const byName = new Map();
-const out = [];   // {name, left, right, bank} per ID
-const boxData = [];
-const spriteData = [];
-let printIds = symbol("PRINT_METASPRITE_IDS");
-
-entries.forEach((entry, index) => {
-  const fail = message => {
-    const what = entry?.object ? ` (${entry.object}${entry.frame ? "_" + entry.frame : ""})` : "";
-    throw new Error(`objects.json metasprite ${index + 1}${what}: ${message}`);
-  };
-  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) fail("expected an object");
-  for (const key of Object.keys(entry)) if (!ENTRY_FIELDS.has(key)) fail(`unknown field "${key}"`);
-  if (typeof entry.object !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.object)) {
-    fail("object must be an identifier string");
-  }
-  if (entry.frame !== undefined && (typeof entry.frame !== "string" || !/^[A-Za-z0-9_]+$/.test(entry.frame))) {
-    fail("frame must be a string of letters, digits and underscores");
-  }
-  if (entry.if !== undefined) {
-    if (typeof entry.if !== "string") fail("if must be a symbol name");
-    if (!symbol(entry.if)) return;
-  }
-  const name = entry.frame === undefined ? entry.object : `${entry.object}_${entry.frame}`;
-  if (byName.has(name)) fail("duplicate name");
-  const kinds = ["tiles", "sprites", "duplicate"].filter(k => entry[k] !== undefined);
-  if (kinds.length > 1) fail(`only one of ${kinds.join(", ")} may be set`);
-
-  const defaults = objects[entry.object] ?? {};
-  const get = (field, fallback) => entry[field] ?? defaults[field] ?? fallback;
-  const vramOf = v => {
-    if (!Number.isInteger(v) || v < 0 || v > 7) fail("vram must be 0-7");
-    return symbol(`SPRITE_BANK_${v}`);
-  };
-  const intOf = (field, fallback) => {
-    const v = get(field, fallback);
-    if (!Number.isInteger(v)) fail(`${field} must be an integer`);
-    return v;
-  };
-  // Returns [tile byte, attribute flags]
-  const tileOf = (t, vram) => {
-    const spec = typeof t === "string" ? { tile: t } : t;
-    if (spec === null || typeof spec !== "object") fail("tile must be a \"$XX\" string or an object");
-    const tile = hexByte(spec.tile);
-    if (tile === undefined || tile > 0x3f) fail(`tile ${JSON.stringify(spec.tile)} must be a hex string from "$00" to "$3F"`);
-    let attr = (spec.flip_h ? SPR_FLIP_H : 0) | (spec.flip_v ? SPR_FLIP_V : 0);
-    if (spec.force_palette !== undefined) {
-      if (!Number.isInteger(spec.force_palette) || spec.force_palette < 0 || spec.force_palette > 3) {
-        fail("force_palette must be 0-3");
-      }
-      attr |= SPR_NO_PALETTE | spec.force_palette;
-    }
-    return [tile | vram, attr];
-  };
-
-  const slot = { name, left: null, right: null, bank: 0xff };
-  if (kinds[0] === "duplicate") {
-    const original = byName.get(entry.duplicate);
-    if (!original) fail(`duplicate ${JSON.stringify(entry.duplicate)} is not an earlier metasprite`);
-    Object.assign(slot, { left: original.left, right: original.right, bank: original.bank });
-  } else if (kinds.length) {
-    const palette = intOf("palette");
-    if (palette < 0 || palette > 3) fail("palette must be 0-3");
-    const vram = vramOf(get("vram", 0));
-    const xOffset = intOf("x_offset", 0);
-    const yOffset = intOf("y_offset", 0);
-    const bank = get("bank", 0xff);
-    slot.bank = typeof bank === "string" ? symbol(bank) : bank;
-    if (!Number.isInteger(slot.bank)) fail("bank must be a symbol name or an integer");
-
-    if (kinds[0] === "tiles") {
-      if (!Array.isArray(entry.tiles) || entry.tiles.length < 1 || entry.tiles.length > 4) fail("tiles must have 1-4 tiles");
-      const tiles = entry.tiles.map(t => tileOf(t, vram));
-      const x = [xOffset, 8 + xOffset];
-      const y = [8 + yOffset, 24 + yOffset];
-      const pos = [[y[0], x[0]], [y[0], x[1]], [y[1], x[0]], [y[1], x[1]]];
-      const build = mirror => {
-        const sprites = tiles.map(([tile, attr], i) => ({ tile, attr: palette | attr, pos: pos[i] }));
-        if (mirror) {
-          // Swap each row's columns. A lone bottom tile moves to the bottom right. A single tile is left as is.
-          const flip = s => { s.attr ^= SPR_FLIP_H; };
-          if (sprites.length >= 2) {
-            [sprites[0].tile, sprites[1].tile, sprites[0].attr, sprites[1].attr] =
-              [sprites[1].tile, sprites[0].tile, sprites[1].attr, sprites[0].attr];
-            flip(sprites[0]); flip(sprites[1]);
-          }
-          if (sprites.length === 3) {
-            sprites[2].pos = pos[3];
-            flip(sprites[2]);
-          } else if (sprites.length === 4) {
-            [sprites[2].tile, sprites[3].tile, sprites[2].attr, sprites[3].attr] =
-              [sprites[3].tile, sprites[2].tile, sprites[3].attr, sprites[2].attr];
-            flip(sprites[2]); flip(sprites[3]);
-          }
-        }
-        return [sprites.length * 4, ...sprites.flatMap(s => [s.tile, s.attr, s.pos[0] & 0xff, s.pos[1] & 0xff])];
-      };
-      slot.right = `MetaspriteData_${name}_RIGHT`;
-      slot.left = get("no_mirror", false) ? slot.right : `MetaspriteData_${name}_LEFT`;
-      if (slot.left !== slot.right) boxData.push([slot.left, build(true)]);
-      boxData.push([slot.right, build(false)]);
-    } else {
-      if (!Array.isArray(entry.sprites) || entry.sprites.length < 1 || entry.sprites.length > 64) {
-        fail("sprites must have 1-64 sprites");
-      }
-      const bytes = [entry.sprites.length * 4];
-      for (const s of entry.sprites) {
-        if (s === null || typeof s !== "object") fail("each sprite must be an object");
-        if (!Number.isInteger(s.x) || !Number.isInteger(s.y)) fail("each sprite needs integer x and y");
-        const [tile, attr] = tileOf(s, s.vram === undefined ? vram : vramOf(s.vram));
-        bytes.push(tile, palette | attr, (s.y + yOffset) & 0xff, (s.x + xOffset) & 0xff);
-      }
-      slot.left = slot.right = `MetaspriteData_${name}`;
-      spriteData.push([slot.left, bytes]);
-    }
-  }
-
-  const id = out.length;
-  if (id === 0 && kinds.length) fail("ID 0 must be an empty slot");
-  if (id > 255) fail("more than 256 metasprites");
-  byName.set(name, slot);
-  out.push(slot);
-  a.assign(`METASPRITE_${name}`, id);
-  a.assign(`METASPRITE_${id}_BANK`, slot.bank);
-  if (printIds) {
-    const note = kinds[0] === "duplicate" ? ` // (duplicate of ${entry.duplicate})` : "";
-    console.log(`#define METASPRITE_${name} 0x${id.toString(16).padStart(2, "0")}${note}`);
-  }
-});
-a.assign("METASPRITES_COUNT", out.length);
-
-for (const object of json.objects) {
-  for (const frame of object.frames) {
-    if (!byName.has(frame)) throw new Error(`objects.json object ${object.name}: frame ${JSON.stringify(frame)} is not a metasprite`);
-  }
-}
-
-// Box data first, then free placed sprites, then the pointer tables
-for (const [label, bytes] of [...boxData, ...spriteData]) {
-  a.label(label);
-  a.byte(bytes);
-}
-const pointers = side => out.map(s => s[side] ? { op: "sym", sym: s[side] } : { op: "num", num: 0 });
-a.label("MetaspriteTableLeftLo");
-a.lobytes(pointers("left"));
-a.label("MetaspriteTableLeftHi");
-a.hibytes(pointers("left"));
-a.label("MetaspriteTableRightLo");
-a.lobytes(pointers("right"));
-a.label("MetaspriteTableRightHi");
-a.hibytes(pointers("right"));
+settingsTables.metasprites(a, defines);
 .jsend
 
 FIRE_MARIO_OFFSET = METASPRITE_FIRE_MARIO_STANDING - METASPRITE_BIG_MARIO_STANDING

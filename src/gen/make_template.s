@@ -6,8 +6,7 @@
 
 .segment "LDTK_PROJECT" :mem 0 :size $4000000 :off 0 :out "levels/project.ldtk"
 
-.jsinput metatilefile, "metatiles/metatiles.json"
-.jsinput objectsfile, "objects/objects.json"
+.jsinput settingsFile, "project_settings.json"
 .jsinclude "src/gen/landform.js"
 .jsinclude "src/gen/ldtk_gen.js"
 .jsinput levelvanillafile, "src/level_vanilla.s"
@@ -23,7 +22,8 @@ const GRID = 16;
 // One page is 16x13 metatiles. The GridVania world grid makes LDtk resize levels in whole pages.
 const PAGE_W = 16 * GRID, PAGE_H = 13 * GRID;
 const LEVEL_W = 2 * PAGE_W, LEVEL_H = PAGE_H;
-const GROUND_TILESET = ldtkTilesetUid("ground");
+const ctx = ldtkBuildContext(settingsFile.text);
+const GROUND_TILESET = ldtkTilesetUid(ctx, "ground");
 const GROUND_PATH = "tilesets/gen_ground.png";
 const UID = { Entities: 1, Foreground: 2, Landform: 3, Background: 5, BackgroundAuto: 6, level: 500 };
 const ENT = {};
@@ -150,7 +150,6 @@ const project = {
   worlds: [], dummyWorldIid: fixedIid(3),
 };
 
-const ctx = ldtkBuildContext(metatilefile.text, objectsfile.text);
 ldtkApplyGenerated(project, ctx);
 // Replace the blank template level with the vanilla game
 const vanillaLib = vanillaLoad({ level: levelvanillafile.text, levelCommon: levelcommonfile.text,

@@ -6,7 +6,7 @@
 ; generator code) differs from the hash in build/ldtk_tools.stamp, or a tileset image is missing. Delete the
 ; stamp to force a rebuild. Everything not prefixed gen_ in the .ldtk is kept.
 ; Each output file needs its own segment here so the file list is static. To add an area type,
-; add a segment, a name in LDTK_AREAS (ldtk_gen.js) and an entry in .gitignore.
+; add a segment, a name in TILESET_AREAS below and an entry in .gitignore.
 
 .segment "LDTK_PROJECT"       :mem 0 :size $4000000 :off 0 :out "levels/project.ldtk"
 .segment "TILESET_WATER"      :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_water.png"
@@ -20,9 +20,7 @@
 .jsinput chrfiles, "chr/bg_*.chr"
 .jsinput sprchrfiles, "chr/sprites_*.chr"
 .jsinput ldtkfile, "levels/project.ldtk"
-.jsinput metatilefile, "metatiles/metatiles.json"
-.jsinput objectsfile, "objects/objects.json"
-.jsinput resetfile, "src/reset.s"
+.jsinput settingsFile, "project_settings.json"
 ; Globs so that a missing file is an empty list instead of an error
 .jsinput stampfiles, "build/ldtk_tools*.stamp"
 .jsinput tilesetfiles, "levels/tilesets/gen_*.png"
@@ -54,25 +52,31 @@ function hashText(text) {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
-const ctx = ldtkBuildContext(metatilefile.text, objectsfile.text);
-const palettes = ldtkParsePalettes(resetfile.text);
-const chr = [...["common", ...LDTK_AREAS].map(name => "bg_" + name), "sprites_misc", "sprites_enemies", "sprites_castle"]
+// The area types that have a TILESET_ segment above
+const TILESET_AREAS = ["water", "ground", "underground", "castle"];
+const ctx = ldtkBuildContext(settingsFile.text);
+// Checked here too: this project runs first and would otherwise rewrite the .ldtk from a bad list
+if (ctx.areas.join() !== TILESET_AREAS.join()) {
+  throw new Error(`project_settings.json area_types must be ${TILESET_AREAS.join(", ")}: ` +
+    "each one needs a tileset segment in src/gen/ldtk_tools.s");
+}
+const chr = [...["common", ...ctx.areas].map(name => "bg_" + name), "sprites_misc", "sprites_enemies", "sprites_castle"]
   .map(name => Array.from(chrBytes(name)));
 const code = [landformsource, chrtoolssource, ldtkgensource].map(f => f.text.replace(/\r/g, ""));
-const hash = hashText(JSON.stringify([ctx, palettes, chr, code]));
+const hash = hashText(JSON.stringify([ctx, chr, code]));
 
 const upToDate = stampfiles.some(f => f.text.trim() === hash) &&
-  [...LDTK_AREAS, "objects"].every(name => tilesetfiles.some(f => f.path.endsWith("gen_" + name + ".png")));
+  [...ctx.areas, "objects"].every(name => tilesetfiles.some(f => f.path.endsWith("gen_" + name + ".png")));
 
 // js65 leaves the output file of an empty segment untouched
 if (!upToDate) {
   const project = ldtkApplyGenerated(JSON.parse(ldtkfile.text), ctx);
   emitBytes("LDTK_PROJECT", new TextEncoder().encode(ldtkSerialize(project)));
-  for (const area of LDTK_AREAS) {
-    const image = ldtkRenderTileset(png, ctx, area, palettes, chrBytes("bg_common"), chrBytes("bg_" + area));
+  for (const area of ctx.areas) {
+    const image = ldtkRenderTileset(png, ctx, area, chrBytes("bg_common"), chrBytes("bg_" + area));
     emitBytes("TILESET_" + area.toUpperCase(), image);
   }
-  emitBytes("TILESET_OBJECTS", ldtkRenderObjects(png, ctx, palettes,
+  emitBytes("TILESET_OBJECTS", ldtkRenderObjects(png, ctx,
     { misc: chrBytes("sprites_misc"), enemies: chrBytes("sprites_enemies"), castle: chrBytes("sprites_castle") }));
   emitBytes("STAMP", new TextEncoder().encode(hash + "\n"));
 }

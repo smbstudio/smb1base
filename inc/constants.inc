@@ -1,6 +1,3 @@
-; Declarations can't be inside the include guard
-.jsinput objectsFile, "objects/objects.json"
-
 .ifndef __CONSTANTS_INC
 __CONSTANTS_INC = 1
 
@@ -87,32 +84,7 @@ VictoryMusic          = %00000100
 GameOverMusic         = %00000010
 DeathMusic            = %00000001
 
-; Enemy object ids are defined in objects/objects.json
-.jsbegin
-const objects = JSON.parse(objectsFile.text).objects;
-if (!Array.isArray(objects)) throw new Error("objects.json \"objects\" must be an array of entries");
-const names = new Set();
-const ids = new Set();
-objects.forEach((object, index) => {
-  const fail = message => {
-    const what = typeof object?.name === "string" ? ` (${object.name})` : "";
-    throw new Error(`objects.json object ${index + 1}${what}: ${message}`);
-  };
-  if (object === null || typeof object !== "object" || Array.isArray(object)) fail("expected an object");
-  if (!Number.isInteger(object.id) || object.id < 0 || object.id > 255) fail("id must be an integer in 0-255");
-  if (ids.has(object.id)) fail("duplicate id");
-  ids.add(object.id);
-  if (object.aliases !== undefined && !Array.isArray(object.aliases)) fail("aliases must be an array");
-  for (const name of [object.name, ...(object.aliases ?? [])]) {
-    if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail("names must be identifier strings");
-    if (names.has(name)) fail(`duplicate name ${name}`);
-    names.add(name);
-    a.assign(name, object.id);
-  }
-  // The frames are checked against the metasprites in src/metasprite.s
-  if (!Array.isArray(object.frames)) fail("frames must be an array of metasprite names");
-});
-.jsend
+; Enemy object ids and World1..N are generated from project_settings.json by src/project_settings.js
 ; powerup constants
 PowerMushroom = $00
 FireFlower    = $01
@@ -193,17 +165,6 @@ FIREFLOWER_BOX_METATILE = $c1
   WorldSelectMessage1Offset
   WorldSelectMessage2Offset
   TitleScreenDataOffset
-.endenum
-
-.enum
-  World1
-  World2
-  World3
-  World4
-  World5
-  World6
-  World7
-  World8
 .endenum
 
 .enum

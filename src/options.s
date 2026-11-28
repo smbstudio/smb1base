@@ -1,9 +1,18 @@
-.include "build_options.inc"
+;;;;;;;;;;;;;;;;;;;
+; Every setting lives in project_settings.json (project_settings.schema.json describes the build options).
+; src/project_settings.js turns them into assembly constants, before anything else is included.
+
+; Declarations can't be inside an include guard
+.jsinput settingsFile, "project_settings.json"
+.jsinclude "src/project_settings.js"
+.jsbegin
+generateSettings(a, settingsFile.text);
+.jsend
 
 
 ;;;;;;;;;;;;;;;;;;;
 ; Internal validation for the options. If you see one of these error messages, you need to follow the instructions and
-; update the options above.
+; update the build options in project_settings.json.
 
 .macro bool_option name, default
 .local DefaultVal

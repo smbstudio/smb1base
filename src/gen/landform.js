@@ -43,12 +43,12 @@ function landformSlotLut() {
 // Validates the parsed "landforms" array against the set of defined metatile ids.
 // Returns one fully resolved LANDFORM_SLOT_COUNT-entry metatile array per set.
 function landformBuildSets(sets, metatileIds) {
-  if (!Array.isArray(sets)) throw new Error('metatiles.json "landforms" must be an array of sets');
-  if (sets.length > 256) throw new Error('metatiles.json "landforms" has more than 256 sets');
+  if (!Array.isArray(sets)) throw new Error('project_settings.json "landforms" must be an array of sets');
+  if (sets.length > 256) throw new Error('project_settings.json "landforms" has more than 256 sets');
   return sets.map((set, index) => {
     const name = typeof set?.name === "string" ? ` (${set.name})` : "";
     const fail = message => {
-      throw new Error(`metatiles.json landform set ${index}${name}: ${message}`);
+      throw new Error(`project_settings.json landform set ${index}${name}: ${message}`);
     };
     if (set === null || typeof set !== "object" || Array.isArray(set)) fail("expected an object");
     for (const field of ["id", "name", "tiles"]) {
