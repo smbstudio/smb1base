@@ -10,8 +10,13 @@ const VLDTK_AREA_NAMES = ["water", "ground", "underground", "castle"];
 const VLDTK_TIMERS = [0, 400, 300, 200];
 const VLDTK_START_X = 40;
 
+// Gap between levels in a world's Free layout
+const VLDTK_GAP = 2 * LDTK_GRID;
+
+// Returns one LDtk world per game world. Each holds that world's levels, and below each level the
+// sub areas (bonus rooms, intro areas, clouds) first reached from it.
 // project: a project with the generated definitions applied; ctx: from ldtkBuildContext
-function vanillaLdtkLevels(lib, project, ctx) {
+function vanillaLdtkWorlds(lib, project, ctx) {
   const defs = project.defs;
   const layerDefs = defs.layers;
   const entDef = name => {
@@ -21,6 +26,7 @@ function vanillaLdtkLevels(lib, project, ctx) {
   };
   let nextIid = 1;
   const iid = () => `00000000-0000-4000-a000-${String(nextIid++).padStart(12, "0")}`;
+  const worldIid = world => `00000000-0000-4000-b000-${String(world + 1).padStart(12, "0")}`;
   const enemyById = new Map(ctx.placeableEnemies.map(e => [e.value, entDef("gen_" + e.name)]));
   const enemyEnumById = id => {
     const e = ctx.enemies.find(e => e.value === id);
@@ -31,7 +37,8 @@ function vanillaLdtkLevels(lib, project, ctx) {
   // Phase 1: which levels exist
   const levels = new Map();
   let subId = 0;
-  const addLevel = (area, world, main) => {
+  // owner: the main level whose row the sub area is drawn under
+  const addLevel = (area, world, main, owner) => {
     const key = `${area}_${world}`;
     if (levels.has(key)) return levels.get(key);
     const decoded = vanillaDecodeArea(lib, area, { world });
@@ -39,7 +46,7 @@ function vanillaLdtkLevels(lib, project, ctx) {
       key, area, world, decoded,
       ldtkWorld: main ? world + 1 : 0, ldtkLevel: main ? main.level : ++subId,
       identifier: main ? `W${world + 1}_${main.level}` : `Sub_${area.toString(16).padStart(2, "0")}_W${world + 1}`,
-      iid: iid(), uid: 0, halfwayPage: main ? main.halfwayPage : 0, start: !!main,
+      iid: iid(), uid: 0, owner: main ? null : owner, halfwayPage: main ? main.halfwayPage : 0, start: !!main,
       layers: layerDefs.map(def => ({ def, iid: iid(), tiles: [], entities: [] })),
     };
     levels.set(key, l);
@@ -49,11 +56,12 @@ function vanillaLdtkLevels(lib, project, ctx) {
   vl.forEach((e, i) => {
     const prev = vl[i - 1];
     const afterIntro = prev && prev.world === e.world && prev.intro;
-    const l = addLevel(e.area, e.world, afterIntro ? null : e);
+    const l = addLevel(e.area, e.world, afterIntro ? null : e, afterIntro && levels.get(`${prev.area}_${prev.world}`));
     if (afterIntro) l.halfwayPage = e.halfwayPage;
   });
+  // Map iteration visits levels added during the loop, so this follows links transitively
   for (const l of levels.values()) {
-    for (const link of l.decoded.links) if (link.world === l.world) addLevel(link.area, l.world, null);
+    for (const link of l.decoded.links) if (link.world === l.world) addLevel(link.area, l.world, null, l.owner ?? l);
   }
   const all = [...levels.values()];
   all.forEach((l, i) => { l.uid = 3000 + i; });
@@ -83,7 +91,7 @@ function vanillaLdtkLevels(lib, project, ctx) {
       fieldInstances: def.fieldDefs.map(f => fieldInstance(def, f.identifier, fields[f.identifier] ?? defaultOf(f))),
     };
     layer(l, layerName).entities.push(e);
-    return { entityIid: e.iid, layerIid: layer(l, layerName).iid, levelIid: l.iid, worldIid: project.dummyWorldIid };
+    return { entityIid: e.iid, layerIid: layer(l, layerName).iid, levelIid: l.iid, worldIid: worldIid(l.world) };
   };
   const defaultOf = f => f.defaultOverride ? f.defaultOverride.params[0] : null;
   const gridY = screenY => Math.max(0, Math.min(VLDTK_ROWS - 1, Math.round((screenY - VLDTK_TOP + 8) / LDTK_GRID)));
@@ -185,8 +193,7 @@ function vanillaLdtkLevels(lib, project, ctx) {
     }
   }
 
-  // GridVania: one level per row of the world grid
-  return all.map((l, i) => {
+  const levelJson = (l, worldX, worldY) => {
     const pxWid = l.decoded.width * LDTK_GRID, pxHei = VLDTK_ROWS * LDTK_GRID;
     const size = { uid: l.uid, pxWid, pxHei };
     const tilesetUid = ldtkTilesetUid(VLDTK_AREA_NAMES[l.decoded.type]);
@@ -197,7 +204,7 @@ function vanillaLdtkLevels(lib, project, ctx) {
       worldBehavior: "default",
     };
     return {
-      identifier: l.identifier, iid: l.iid, uid: l.uid, worldX: 0, worldY: i * pxHei, worldDepth: 0,
+      identifier: l.identifier, iid: l.iid, uid: l.uid, worldX, worldY, worldDepth: 0,
       pxWid, pxHei, __bgColor: "#9290FF", bgColor: null, useAutoIdentifier: false,
       bgRelPath: null, bgPos: null, bgPivotX: 0.5, bgPivotY: 0.5, __smartColor: "#ADB0B8", __bgPos: null,
       externalRelPath: null, __neighbours: [],
@@ -210,13 +217,42 @@ function vanillaLdtkLevels(lib, project, ctx) {
           __tilesetDefUid: ts || null, __tilesetRelPath: ts ? defs.tilesets.find(t => t.uid === ts).relPath : null,
           overrideTilesetUid: tiled && tilesetUid !== def.tilesetDefUid ? tilesetUid : null,
           seed: 1000 + n, intGridCsv: def.type === "IntGrid" ? new Array((pxWid / LDTK_GRID) * VLDTK_ROWS).fill(0) : [],
-          gridTiles: tiles, entityInstances: entities.map(e => ({ ...e, __worldX: e.px[0], __worldY: e.px[1] + i * pxHei })),
+          gridTiles: tiles, entityInstances: entities.map(e => ({ ...e, __worldX: e.px[0] + worldX, __worldY: e.px[1] + worldY })),
         });
       }),
+    };
+  };
+
+  // Free layout: each main level on its own band, its sub areas in a row beneath it
+  const pxHei = VLDTK_ROWS * LDTK_GRID;
+  const worlds = [...new Set(all.map(l => l.world))].sort((a, b) => a - b);
+  return worlds.map(world => {
+    const mains = all.filter(l => l.world === world && l.start).sort((a, b) => a.ldtkLevel - b.ldtkLevel);
+    const out = [];
+    let y = 0;
+    for (const m of mains) {
+      out.push(levelJson(m, 0, y));
+      y += pxHei + VLDTK_GAP;
+      const subs = all.filter(l => l.world === world && l.owner === m);
+      let x = 0;
+      for (const s of subs) {
+        out.push(levelJson(s, x, y));
+        x += s.decoded.width * LDTK_GRID + VLDTK_GAP;
+      }
+      if (subs.length) y += pxHei + VLDTK_GAP;
+      y += 2 * VLDTK_GAP;
+    }
+    const placed = new Set(out.map(l => l.iid));
+    const stray = all.filter(l => l.world === world && !placed.has(l.iid));
+    if (stray.length) throw new Error(`vanilla_ldtk: no owner level for ${stray.map(l => l.identifier).join(", ")}`);
+    return {
+      iid: worldIid(world), identifier: `World_${world + 1}`, worldLayout: "Free",
+      worldGridWidth: VLDTK_PAGE_W, worldGridHeight: pxHei, defaultLevelWidth: VLDTK_PAGE_W, defaultLevelHeight: pxHei,
+      levels: out,
     };
   });
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { vanillaLdtkLevels };
+  module.exports = { vanillaLdtkWorlds };
 }

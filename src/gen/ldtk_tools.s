@@ -8,7 +8,7 @@
 ; Each output file needs its own segment here so the file list is static. To add an area type,
 ; add a segment, a name in LDTK_AREAS (ldtk_gen.js) and an entry in .gitignore.
 
-.segment "LDTK_PROJECT"       :mem 0 :size $100000 :off 0 :out "levels/project.ldtk"
+.segment "LDTK_PROJECT"       :mem 0 :size $4000000 :off 0 :out "levels/project.ldtk"
 .segment "TILESET_WATER"      :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_water.png"
 .segment "TILESET_GROUND"     :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_ground.png"
 .segment "TILESET_UNDERGROUND" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_underground.png"
