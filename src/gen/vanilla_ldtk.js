@@ -1,0 +1,222 @@
+// Builds LDtk levels from the vanilla level data (vanilla_decode.js). Used by make_template.s to
+// seed levels/project.ldtk with the original game.
+
+const VLDTK_PAGE_W = 16 * LDTK_GRID;
+const VLDTK_ROWS = 13;
+// Area row 0 is at screen y 32, below the status bar
+const VLDTK_TOP = 32;
+const VLDTK_AREA_NAMES = ["water", "ground", "underground", "castle"];
+// GameTimerData: setting 0 is no timer
+const VLDTK_TIMERS = [0, 400, 300, 200];
+const VLDTK_START_X = 40;
+
+// project: a project with the generated definitions applied; ctx: from ldtkBuildContext
+function vanillaLdtkLevels(lib, project, ctx) {
+  const defs = project.defs;
+  const layerDefs = defs.layers;
+  const entDef = name => {
+    const d = defs.entities.find(e => e.identifier === name);
+    if (!d) throw new Error(`vanilla_ldtk: no entity definition ${name}`);
+    return d;
+  };
+  let nextIid = 1;
+  const iid = () => `00000000-0000-4000-a000-${String(nextIid++).padStart(12, "0")}`;
+  const enemyById = new Map(ctx.placeableEnemies.map(e => [e.value, entDef("gen_" + e.name)]));
+  const enemyEnumById = id => {
+    const e = ctx.enemies.find(e => e.value === id);
+    if (!e) throw new Error(`vanilla_ldtk: enemy id ${id} is not in objects/objects.json`);
+    return e.name;
+  };
+
+  // Phase 1: which levels exist
+  const levels = new Map();
+  let subId = 0;
+  const addLevel = (area, world, main) => {
+    const key = `${area}_${world}`;
+    if (levels.has(key)) return levels.get(key);
+    const decoded = vanillaDecodeArea(lib, area, { world });
+    const l = {
+      key, area, world, decoded,
+      ldtkWorld: main ? world + 1 : 0, ldtkLevel: main ? main.level : ++subId,
+      identifier: main ? `W${world + 1}_${main.level}` : `Sub_${area.toString(16).padStart(2, "0")}_W${world + 1}`,
+      iid: iid(), uid: 0, halfwayPage: main ? main.halfwayPage : 0, start: !!main,
+      layers: layerDefs.map(def => ({ def, iid: iid(), tiles: [], entities: [] })),
+    };
+    levels.set(key, l);
+    return l;
+  };
+  const vl = vanillaLevels(lib);
+  vl.forEach((e, i) => {
+    const prev = vl[i - 1];
+    const afterIntro = prev && prev.world === e.world && prev.intro;
+    const l = addLevel(e.area, e.world, afterIntro ? null : e);
+    if (afterIntro) l.halfwayPage = e.halfwayPage;
+  });
+  for (const l of levels.values()) {
+    for (const link of l.decoded.links) if (link.world === l.world) addLevel(link.area, l.world, null);
+  }
+  const all = [...levels.values()];
+  all.forEach((l, i) => { l.uid = 3000 + i; });
+  const mainLevel = (world, level) => all.find(l => l.ldtkWorld === world + 1 && l.ldtkLevel === level);
+
+  // Phase 2: content
+  const layer = (l, name) => l.layers.find(x => x.def.identifier === name);
+  const fieldInstance = (def, name, value) => {
+    const f = def.fieldDefs.find(f => f.identifier === name);
+    if (!f) throw new Error(`vanilla_ldtk: ${def.identifier} has no field ${name}`);
+    let real = [];
+    if (value !== null && value !== undefined) {
+      if (f.__type === "EntityRef") real = [{ id: "V_String", params: [value.entityIid] }];
+      else if (f.__type === "Bool") real = [{ id: "V_Bool", params: [value] }];
+      else if (f.__type === "Int") real = [{ id: "V_Int", params: [value] }];
+      else real = [{ id: "V_String", params: [value] }];
+    }
+    return { __identifier: name, __type: f.__type, __value: value ?? null, __tile: null, defUid: f.uid, realEditorValues: real };
+  };
+  // x, y: top left of the box in level pixels
+  const place = (l, layerName, def, x, y, w, h, fields = {}) => {
+    const px = [Math.round(x + def.pivotX * w), Math.round(y + def.pivotY * h)];
+    const e = {
+      __identifier: def.identifier, __grid: [Math.floor(px[0] / LDTK_GRID), Math.floor(px[1] / LDTK_GRID)],
+      __pivot: [def.pivotX, def.pivotY], __tags: def.tags, __tile: def.tileRect ?? null, __smartColor: def.color,
+      iid: iid(), width: w, height: h, defUid: def.uid, px,
+      fieldInstances: def.fieldDefs.map(f => fieldInstance(def, f.identifier, fields[f.identifier] ?? defaultOf(f))),
+    };
+    layer(l, layerName).entities.push(e);
+    return { entityIid: e.iid, layerIid: layer(l, layerName).iid, levelIid: l.iid, worldIid: project.dummyWorldIid };
+  };
+  const defaultOf = f => f.defaultOverride ? f.defaultOverride.params[0] : null;
+  const gridY = screenY => Math.max(0, Math.min(VLDTK_ROWS - 1, Math.round((screenY - VLDTK_TOP + 8) / LDTK_GRID)));
+
+  const exits = new Map();
+  const pipeExit = (l, page, style) => {
+    const k = `${l.key}_${page}`;
+    if (!exits.has(k)) {
+      const y = l.decoded.header.playerEntranceCtrl;
+      exits.set(k, place(l, "Entities", entDef("PipeExit"), page * VLDTK_PAGE_W + VLDTK_START_X,
+        gridY(lib.labels.PlayerStarting_Y_Pos?.[y] ?? 0xb0) * LDTK_GRID, LDTK_GRID, LDTK_GRID, { style }));
+    }
+    return exits.get(k);
+  };
+  const entrance = (l, col, row, w, h, target, sideways) => {
+    place(l, "Entities", entDef("PipeEntrance"), col * LDTK_GRID, row * LDTK_GRID, w, h, { exit: target, sideways });
+  };
+
+  for (const l of all) {
+    const d = l.decoded;
+    for (const [name, grid] of [["Foreground", d.fg], ["Background", d.bg]]) {
+      const li = layer(l, name);
+      for (let c = 0; c < d.width; c++) for (let r = 0; r < VLDTK_ROWS; r++) {
+        const t = grid[c][r];
+        if (!t) continue;
+        li.tiles.push({ px: [c * LDTK_GRID, r * LDTK_GRID], src: [(t & 15) * LDTK_GRID, (t >> 4) * LDTK_GRID], f: 0, t, d: [c + r * d.width], a: 1 });
+      }
+    }
+
+    if (l.start) {
+      const ctrl = d.header.playerEntranceCtrl;
+      const y = lib.labels.PlayerStarting_Y_Pos ? lib.labels.PlayerStarting_Y_Pos[ctrl] : 0xb0;
+      const intro = d.entities.some(e => e.type === "intro_pipe");
+      const style = intro ? "autowalk_intro" : y === 0 ? "fall_in" : "walk";
+      place(l, "Entities", entDef("Start"), VLDTK_START_X, gridY(y) * LDTK_GRID, LDTK_GRID, LDTK_GRID, { style });
+    }
+    if (l.halfwayPage) {
+      place(l, "Entities", entDef("Checkpoint"), l.halfwayPage * VLDTK_PAGE_W, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID);
+    }
+
+    const target = dest => {
+      const t = levels.get(`${dest.area}_${l.world}`);
+      return t && pipeExit(t, dest.entrancePage, "pipe_rise");
+    };
+    const warp = d.entities.find(e => e.type === "warp_zone");
+    const warpPipes = warp ? d.entities.filter(e => e.type === "pipe" && e.enterable && e.col > warp.col && e.col < warp.col + 16) : [];
+    for (const e of d.entities) {
+      if (e.type === "pipe" && e.enterable && warpPipes.includes(e)) {
+        const w = warp.worlds[warpPipes.indexOf(e)];
+        // A blank warp number is the minus world; no entrance means the pipe can't be entered
+        const t = w && mainLevel(w - 1, 1);
+        if (t) entrance(l, e.col, e.row, 2 * LDTK_GRID, LDTK_GRID, pipeExit(t, 0, "walk"), false);
+        if (w) place(l, "Entities", entDef("Text"), e.col * LDTK_GRID, 0, 2 * LDTK_GRID, LDTK_GRID,
+          { tileX: e.col * 2 + 1, tileY: (e.row - 2) * 2, text: String(w) });
+      } else if (e.type === "pipe" && e.enterable && e.destination) {
+        const t = target(e.destination);
+        if (t) entrance(l, e.col, e.row, 2 * LDTK_GRID, LDTK_GRID, t, false);
+      } else if (e.type === "exit_pipe" && e.destination) {
+        const t = target(e.destination);
+        if (t) entrance(l, e.col, Math.max(0, e.height - 1), LDTK_GRID, 2 * LDTK_GRID, t, true);
+      } else if (e.vine && e.destination) {
+        const t = target(e.destination);
+        if (t) entrance(l, e.col, e.row, LDTK_GRID, LDTK_GRID, t, false);
+      } else if (e.type === "intro_pipe") {
+        const next = vl.find((v, i) => i > 0 && vl[i - 1].area === l.area && vl[i - 1].world === l.world && vl[i - 1].intro);
+        const t = next && levels.get(`${next.area}_${l.world}`);
+        if (t) entrance(l, e.col, 9, 2 * LDTK_GRID, 2 * LDTK_GRID, pipeExit(t, 0, "pipe_rise"), true);
+      } else if (e.type === "warp_zone") {
+        place(l, "Entities", entDef("Text"), e.col * LDTK_GRID, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID,
+          { tileX: e.col * 2 + 4, tileY: 5, text: "WELCOME TO WARP ZONE!" });
+      } else if (e.type === "scroll_lock") {
+        place(l, "Entities", entDef("ScrollLock"), e.col * LDTK_GRID, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID);
+      } else if (e.type === "frenzy") {
+        const kind = { fly_cheep_cheep: 0x14, bullet_bill_or_cheep_cheep: 0x17, stop: 0x18 }[e.frenzy];
+        place(l, "Entities", entDef("Frenzy"), e.col * LDTK_GRID, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID,
+          { kind: enemyEnumById(kind), enable: e.frenzy !== "stop" });
+      } else if (e.type === "loop") {
+        // pass: 0 for a single check, otherwise the check's place in the world 7 sequence (1-6)
+        const pass = e.group === undefined ? 0 : e.group * 3 + e.part + 1;
+        place(l, "Entities", entDef("LoopTrigger"), e.col * LDTK_GRID, gridY(e.playerY) * LDTK_GRID, LDTK_GRID, LDTK_GRID,
+          { rewind: e.rewindPages * VLDTK_PAGE_W, pass });
+      }
+    }
+
+    for (const e of d.enemies) {
+      const y = e.y + 8 - VLDTK_TOP;
+      if (e.kind === "group") {
+        const def = enemyById.get(e.group.enemy === "goomba" ? 0x06 : 0x00);
+        // HandleGroupEnemies spaces the members 24 px apart
+        for (let i = 0; i < e.group.count; i++) {
+          place(l, "Enemies", def, e.x + i * 24, e.group.y + 8 - VLDTK_TOP, LDTK_GRID, LDTK_GRID, { hardMode: e.hardModeOnly });
+        }
+      } else if (e.kind === "frenzy") {
+        place(l, "Entities", entDef("Frenzy"), e.x, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID,
+          { kind: enemyEnumById(e.id), enable: e.frenzy !== "stop" });
+      } else if (e.kind === "enemy" && enemyById.has(e.id)) {
+        place(l, "Enemies", enemyById.get(e.id), e.x, y, LDTK_GRID, LDTK_GRID, { hardMode: e.hardModeOnly });
+      }
+    }
+  }
+
+  // GridVania: one level per row of the world grid
+  return all.map((l, i) => {
+    const pxWid = l.decoded.width * LDTK_GRID, pxHei = VLDTK_ROWS * LDTK_GRID;
+    const size = { uid: l.uid, pxWid, pxHei };
+    const tilesetUid = ldtkTilesetUid(VLDTK_AREA_NAMES[l.decoded.type]);
+    const levelFields = {
+      world: l.ldtkWorld, level: l.ldtkLevel, scrollMode: "h_1way", areaType: VLDTK_AREA_NAMES[l.decoded.type],
+      timer: VLDTK_TIMERS[l.decoded.header.gameTimerSetting],
+      music: l.decoded.header.cloudTypeOverride ? "cloud" : VLDTK_AREA_NAMES[l.decoded.type],
+      worldBehavior: "default",
+    };
+    return {
+      identifier: l.identifier, iid: l.iid, uid: l.uid, worldX: 0, worldY: i * pxHei, worldDepth: 0,
+      pxWid, pxHei, __bgColor: "#9290FF", bgColor: null, useAutoIdentifier: false,
+      bgRelPath: null, bgPos: null, bgPivotX: 0.5, bgPivotY: 0.5, __smartColor: "#ADB0B8", __bgPos: null,
+      externalRelPath: null, __neighbours: [],
+      fieldInstances: defs.levelFields.map(f => fieldInstance({ identifier: "level", fieldDefs: defs.levelFields }, f.identifier, levelFields[f.identifier])),
+      layerInstances: l.layers.map(({ def, iid: liid, tiles, entities }, n) => {
+        const tiled = def.type === "Tiles";
+        const hasTileset = def.tilesetDefUid || def.autoTilesetDefUid;
+        const ts = tiled ? tilesetUid : hasTileset;
+        return ldtkLayerInstance(def, size, liid, {
+          __tilesetDefUid: ts || null, __tilesetRelPath: ts ? defs.tilesets.find(t => t.uid === ts).relPath : null,
+          overrideTilesetUid: tiled && tilesetUid !== def.tilesetDefUid ? tilesetUid : null,
+          seed: 1000 + n, intGridCsv: def.type === "IntGrid" ? new Array((pxWid / LDTK_GRID) * VLDTK_ROWS).fill(0) : [],
+          gridTiles: tiles, entityInstances: entities.map(e => ({ ...e, __worldX: e.px[0], __worldY: e.px[1] + i * pxHei })),
+        });
+      }),
+    };
+  });
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { vanillaLdtkLevels };
+}

@@ -1,15 +1,21 @@
-; Resets levels/project.ldtk to a blank project. THIS DISCARDS EVERY EDIT MADE TO THAT FILE.
+; Resets levels/project.ldtk to the vanilla game (see src/gen/vanilla_ldtk.js). THIS DISCARDS EVERY EDIT MADE TO THAT FILE.
 ; Normal updates only need `js65 build`. Run from the repository root (reload LDtk with Ctrl+R afterwards if it didn't that for you)
 ; This generates the initial levels from the vanilla level layout and should really only be used if i had some bug
 ; and need to reset it.
 ;   js65 build -p src/gen/make_template.json
 
-.segment "LDTK_PROJECT" :mem 0 :size $100000 :off 0 :out "levels/project.ldtk"
+.segment "LDTK_PROJECT" :mem 0 :size $4000000 :off 0 :out "levels/project.ldtk"
 
 .jsinput metatilefile, "metatiles/metatiles.json"
 .jsinput objectsfile, "objects/objects.json"
 .jsinclude "src/gen/landform.js"
 .jsinclude "src/gen/ldtk_gen.js"
+.jsinput levelvanillafile, "src/level_vanilla.s"
+.jsinput levelcommonfile, "src/level_common.s"
+.jsinput commonfile, "src/common.s"
+.jsinput playerfile, "src/player.s"
+.jsinclude "src/gen/vanilla_decode.js"
+.jsinclude "src/gen/vanilla_ldtk.js"
 .jsbegin
 
 // The blank project: layers, entities and level fields. ldtk_gen.js adds the generated definitions.
@@ -144,7 +150,12 @@ const project = {
   worlds: [], dummyWorldIid: fixedIid(3),
 };
 
-ldtkApplyGenerated(project, ldtkBuildContext(metatilefile.text, objectsfile.text));
+const ctx = ldtkBuildContext(metatilefile.text, objectsfile.text);
+ldtkApplyGenerated(project, ctx);
+// Replace the blank template level with the vanilla game
+const vanillaLib = vanillaLoad({ level: levelvanillafile.text, levelCommon: levelcommonfile.text,
+  common: commonfile.text, player: playerfile.text });
+project.levels = vanillaLdtkLevels(vanillaLib, project, ctx);
 const bytes = new TextEncoder().encode(ldtkSerialize(project));
 
 a.segment("LDTK_PROJECT");
