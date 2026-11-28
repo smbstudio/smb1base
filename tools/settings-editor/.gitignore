@@ -1,0 +1,5 @@
+bin/
+dist/
+.tmp/
+*.log
+resources/js/neutralino.js
