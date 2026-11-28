@@ -471,70 +471,58 @@ VRAM_LengthTable:
 
 WaterPaletteData:
   VramBuf $3f00, $20
-  .byte $0f, $15, $12, $25  
-  .byte $0f, $3a, $1a, $0f
-  .byte $0f, $30, $12, $0f
-  .byte $0f, $27, $12, $0f
-  .byte $22, $16, $27, $18
-  .byte $0f, $10, $30, $27
-  .byte $0f, $16, $30, $27
-  .byte $0f, $0f, $30, $10
+  .repeat 32, I
+    .byte .ident(.sprintf("PAL_WATER_%d", I))
+  .endrepeat
   .byte $00
 
 GroundPaletteData:
   VramBuf $3f00, $20
-  .byte $0f, $29, $1a, $0f
-  .byte $0f, $36, $17, $0f
-  .byte $0f, $30, $21, $0f
-  .byte $0f, $27, $17, $0f
-  .byte $0f, $16, $27, $18
-  .byte $0f, $1a, $30, $27
-  .byte $0f, $16, $30, $27
-  .byte $0f, $0f, $36, $17
+  .repeat 32, I
+    .byte .ident(.sprintf("PAL_GROUND_%d", I))
+  .endrepeat
   .byte $00
 
 UndergroundPaletteData:
   VramBuf $3f00, $20
-  .byte $0f, $29, $1a, $09
-  .byte $0f, $3c, $1c, $0f
-  .byte $0f, $30, $21, $1c
-  .byte $0f, $27, $17, $1c
-  .byte $0f, $16, $27, $18
-  .byte $0f, $1c, $36, $17
-  .byte $0f, $16, $30, $27
-  .byte $0f, $0c, $3c, $1c
+  .repeat 32, I
+    .byte .ident(.sprintf("PAL_UNDERGROUND_%d", I))
+  .endrepeat
   .byte $00
 
 CastlePaletteData:
   VramBuf $3f00, $20
-  .byte $0f, $30, $10, $00
-  .byte $0f, $30, $10, $00
-  .byte $0f, $30, $16, $00
-  .byte $0f, $27, $17, $00
-  .byte $0f, $16, $27, $18
-  .byte $0f, $1c, $36, $17
-  .byte $0f, $16, $30, $27
-  .byte $0f, $00, $30, $10
+  .repeat 32, I
+    .byte .ident(.sprintf("PAL_CASTLE_%d", I))
+  .endrepeat
   .byte $00
 
 DaySnowPaletteData:
   VramBuf $3f00, $04
-  .byte $22, $30, $00, $10
+  .repeat 4, I
+    .byte .ident(.sprintf("PAL_DAY_SNOW_%d", I))
+  .endrepeat
   .byte $00
 
 NightSnowPaletteData:
   VramBuf $3f00, $04
-  .byte $0f, $30, $00, $10
+  .repeat 4, I
+    .byte .ident(.sprintf("PAL_NIGHT_SNOW_%d", I))
+  .endrepeat
   .byte $00
 
 MushroomPaletteData:
   VramBuf $3f00, $04
-  .byte $22, $27, $16, $0f
+  .repeat 4, I
+    .byte .ident(.sprintf("PAL_MUSHROOM_%d", I))
+  .endrepeat
   .byte $00
 
 BowserPaletteData:
   VramBuf $3f14, $04
-  .byte $0f, $1a, $30, $27
+  .repeat 4, I
+    .byte .ident(.sprintf("PAL_BOWSER_%d", I))
+  .endrepeat
   .byte $00
 
 MarioThanksMessage:

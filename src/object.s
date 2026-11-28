@@ -252,7 +252,7 @@ HammerXSpdData:
 ;--------------------------------
 .proc RunRetainerObj
   lda WorldNumber
-  cmp #World8
+  cmp #FINAL_WORLD
   bcs AfterWorld7
     ldy #METASPRITE_TOAD_STANDING
     bne WriteMetasprite
@@ -794,7 +794,7 @@ HammerChk:
   bne MakeBJump              ;some other section of code
   jsr MoveEnemySlowVert      ;otherwise start by moving bowser downwards
   lda WorldNumber            ;check world number
-  cmp #World6
+  cmp #BOWSER_HAMMER_WORLD
   bcc SetHmrTmr              ;if world 1-5, skip this part (not time to throw hammers yet)
   lda FrameCounter
   and #%00000011             ;check to see if it's time to execute sub
@@ -820,9 +820,9 @@ MakeBJump:
   sta Enemy_Y_Speed,x        ;set vertical speed to move bowser upwards
 ChkFireB:
   lda WorldNumber            ;check world number here
-  cmp #World8                ;world 8?
+  cmp #FINAL_WORLD           ;final world?
   beq SpawnFBr               ;if so, execute this part here
-  cmp #World6                ;world 6-7?
+  cmp #BOWSER_HAMMER_WORLD   ;a hammer world?
   bcs BowserGfxHandler       ;if so, skip this part here
 SpawnFBr:
   lda BowserFireBreathTimer  ;check timer here

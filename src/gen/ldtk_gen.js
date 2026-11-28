@@ -1,14 +1,13 @@
 // Generator side of the LDtk tooling shared by src/gen/ldtk_tools.s, src/gen/make_template.s
 
 const LDTK_VERSION = "1.5.3";
-const LDTK_AREAS = ["water", "ground", "underground", "castle"];
 const LDTK_ENUM_NAMES = ["MetatileBehavior", "EnemyId", "AreaType", "ScrollMode", "Music", "WorldBehavior", "EntranceStyle"];
 const LDTK_LANDFORM_LAYER = "Landform";
 const LDTK_ENEMY_LAYER = "Enemies";
 const LDTK_ENEMY_TAG = "enemy";
 const LDTK_GRID = 16;
 
-// Objects from objects/objects.json that get their own placeable entity. Objects only the game spawns
+// Objects from project_settings.json that get their own placeable entity. Objects only the game spawns
 // (frenzies, bowser flame, cannon bullet bills, power-ups, vine, flags) are left out.
 const LDTK_PLACEABLE_ENEMIES = [
   "GreenKoopa", "RedKoopa", "GreenParatroopaJump", "RedParatroopa", "GreenParatroopaFly", "BuzzyBeetle",
@@ -19,7 +18,7 @@ const LDTK_PLACEABLE_ENEMIES = [
   "Bowser", "JumpspringObject", "RetainerObject",
 ];
 
-const ldtkTilesetUid = area => 1000001 + LDTK_AREAS.indexOf(area);
+const ldtkTilesetUid = (ctx, area) => 1000001 + ctx.areas.indexOf(area);
 const ldtkEnumUid = name => 1000101 + LDTK_ENUM_NAMES.indexOf(name);
 const ldtkGroupUid = setIndex => 1000201 + setIndex;
 const ldtkRuleUid = (setIndex, n) => 2000000 + setIndex * 1000 + n;
@@ -29,7 +28,6 @@ const ldtkEnemyFieldUid = (value, n) => 1100000 + value * 10 + n;
 const LDTK_ENEMY_LAYER_UID = 1000401;
 
 const LDTK_STATIC_ENUMS = {
-  AreaType: LDTK_AREAS,
   ScrollMode: ["h_1way", "h_2way", "v_1way_up", "v_1way_down", "v_2way", "four_way"],
   Music: ["ground", "underground", "water", "castle", "cloud", "silence"],
   WorldBehavior: ["default", "bowser", "retainer", "lakitu"],
@@ -45,9 +43,9 @@ const LDTK_NES_RGB = [
 
 const ldtkHex = s => parseInt(String(s).replace("$", ""), 16);
 
-// Enemy ids come from objects/objects.json, the same file the game's constants are generated from
-function ldtkParseEnemies(objectsJsonText) {
-  return JSON.parse(objectsJsonText).objects
+// Enemy ids come from the same data the game's constants are generated from
+function ldtkParseEnemies(objects) {
+  return objects
     .map(o => ({ name: o.name, value: o.id }))
     .sort((a, b) => a.value - b.value);
 }
@@ -64,7 +62,7 @@ function ldtkObjectSprites(json, object) {
   const byName = new Map(json.metasprites.map(m => [m.frame === undefined ? m.object : `${m.object}_${m.frame}`, m]));
   let entry = byName.get(object.frames[0]);
   while (entry.duplicate) entry = byName.get(entry.duplicate);
-  const defaults = json.defaults[entry.object] ?? {};
+  const defaults = json.object_defaults[entry.object] ?? {};
   const get = (field, fallback) => entry[field] ?? defaults[field] ?? fallback;
   const palette = get("palette") | (object.palette ?? 0);
   const xOff = get("x_offset", 0), yOff = get("y_offset", 0) - 8;
@@ -108,46 +106,36 @@ function ldtkLayoutObjects(json, placeable) {
   return { layout, height: Math.ceil((y + rowHeight) / LDTK_GRID) * LDTK_GRID };
 }
 
-// The 32 bytes (BG then sprite palettes) of each area's PaletteData block in src/reset.s
-function ldtkParsePalettes(resetText) {
-  const out = {};
-  for (const area of LDTK_AREAS) {
-    const name = area[0].toUpperCase() + area.slice(1) + "PaletteData:";
-    const start = resetText.indexOf(name);
-    if (start < 0) throw new Error("Couldn't find " + name + " in src/reset.s");
-    const bytes = [];
-    for (const line of resetText.slice(start + name.length).split(/\r?\n/).slice(1)) {
-      if (/^\s*$/.test(line)) break;
-      const m = /^\s*\.byte\s+(.*)$/.exec(line);
-      if (m) bytes.push(...m[1].split(",").map(s => ldtkHex(s.trim())));
-    }
-    out[area] = bytes.slice(0, 32);
-  }
-  return out;
-}
-
-// Everything generated comes from these three inputs
-function ldtkBuildContext(metatilesJsonText, objectsJsonText) {
-  const json = JSON.parse(metatilesJsonText);
+// Everything generated comes from project_settings.json
+function ldtkBuildContext(settingsText) {
+  const json = JSON.parse(settingsText);
+  // Only what the generator reads, so that unrelated settings don't change ldtk_tools.s's hash
+  const objectsJson = { objects: json.objects, object_defaults: json.object_defaults, metasprites: json.metasprites };
+  const areas = json.area_types.map(a => a.name);
+  // The 32 bytes of each area's palette, BG then sprites
+  const palettes = Object.fromEntries(json.area_types.map(a =>
+    [a.name, [...a.palette.bg, ...a.palette.sprite].flat().map(ldtkHex)]));
   const metatiles = json.metatiles.map(m => ({
     ...m, tiles: { tl: ldtkHex(m.tl), tr: ldtkHex(m.tr), bl: ldtkHex(m.bl), br: ldtkHex(m.br) },
   }));
   const ids = new Set(metatiles.map(m => m.id));
   for (const id of ids) if (id > 255) throw new Error("metatile id " + id + " doesn't fit the 16x16 tileset");
   const resolved = landformBuildSets(json.landforms, ids);
-  const enemies = ldtkParseEnemies(objectsJsonText);
+  const enemies = ldtkParseEnemies(json.objects);
   const placeableEnemies = LDTK_PLACEABLE_ENEMIES.map(name => {
     const e = enemies.find(e => e.name === name);
-    if (!e) throw new Error("enemy " + name + " is not in objects/objects.json");
+    if (!e) throw new Error("enemy " + name + " is not in project_settings.json");
     return e;
   });
   return {
+    areas,
+    palettes,
     metatiles,
     placeableEnemies,
-    objectImages: ldtkLayoutObjects(JSON.parse(objectsJsonText), placeableEnemies),
+    objectImages: ldtkLayoutObjects(objectsJson, placeableEnemies),
     landforms: json.landforms.map((l, i) => ({ id: l.id, name: l.name, tiles: resolved[i] })),
     enemies,
-    objectsJsonText,
+    objectsJson,
     behaviors: [...new Set(metatiles.map(m => m.behavior).filter(Boolean))],
   };
 }
@@ -155,6 +143,7 @@ function ldtkBuildContext(metatilesJsonText, objectsJsonText) {
 function ldtkEnumValues(ctx, name) {
   if (name === "MetatileBehavior") return ctx.behaviors;
   if (name === "EnemyId") return ctx.enemies.map(e => e.name);
+  if (name === "AreaType") return ctx.areas;
   return LDTK_STATIC_ENUMS[name];
 }
 
@@ -168,7 +157,7 @@ function ldtkEnumDef(ctx, name) {
 
 function ldtkTilesetDef(ctx, area) {
   return {
-    __cWid: 16, __cHei: 16, identifier: "gen_" + area, uid: ldtkTilesetUid(area),
+    __cWid: 16, __cHei: 16, identifier: "gen_" + area, uid: ldtkTilesetUid(ctx, area),
     relPath: `tilesets/gen_${area}.png`, embedAtlas: null, pxWid: 256, pxHei: 256, tileGridSize: 16,
     spacing: 0, padding: 0, tags: [], tagsSourceEnumUid: ldtkEnumUid("MetatileBehavior"),
     // One tile per metatile id, so a tag marks the metatile's behavior right in the LDtk tileset view
@@ -240,7 +229,7 @@ function ldtkEnemyDef(ctx, enemy) {
 
 // Renders each placeable enemy's first frame into gen_objects.png with the ground sprite palettes.
 // vram 1 is the misc sprites, vram 2-3 the enemy (or castle) pages, as the game banks them.
-function ldtkRenderObjects(png, ctx, palettes, chr) {
+function ldtkRenderObjects(png, ctx, chr) {
   const { layout, height } = ctx.objectImages;
   const width = LDTK_OBJECTS_TILESET_WIDTH;
   const data = new Uint8Array(width * height * 4);
@@ -249,7 +238,7 @@ function ldtkRenderObjects(png, ctx, palettes, chr) {
     castle: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x400, 0x800)],
     castle_end: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x800, 0xc00)],
   };
-  const objects = JSON.parse(ctx.objectsJsonText).objects;
+  const objects = ctx.objectsJson.objects;
   for (const [name, image] of layout) {
     const chrSet = objects.find(o => o.name === name).chr ?? "enemies";
     if (!pages[chrSet]) throw new Error(`object ${name}: unknown chr "${chrSet}"`);
@@ -268,7 +257,7 @@ function ldtkRenderObjects(png, ctx, palettes, chr) {
           const color = px[ty * 8 + tx];
           if (color === 0) continue;
           const x = image.x + image.originX + s.x + (i & 7), y = image.y + image.originY + s.y + half * 8 + (i >> 3);
-          data.set([...LDTK_NES_RGB[palettes.ground[16 + s.palette * 4 + color] & 0x3f], 255], (y * width + x) * 4);
+          data.set([...LDTK_NES_RGB[ctx.palettes.ground[16 + s.palette * 4 + color] & 0x3f], 255], (y * width + x) * 4);
         }
       });
     }
@@ -319,8 +308,8 @@ function ldtkEnsureEnemyLayer(project) {
 }
 
 // render the metatiles as pngs with bg as transparent to be used as the tilesets
-function ldtkRenderTileset(png, ctx, area, palettes, commonChr, areaChr) {
-  const pal = palettes[area];
+function ldtkRenderTileset(png, ctx, area, commonChr, areaChr) {
+  const pal = ctx.palettes[area];
   const data = new Uint8Array(256 * 256 * 4);
   const tileBytes = t => {
     const src = t < 128 ? commonChr : areaChr;
@@ -426,7 +415,7 @@ const ldtkIsGen = o => typeof o.identifier === "string" ? o.identifier.startsWit
 // Replaces every generator-owned definition in the parsed .ldtk and leaves the rest alone.
 function ldtkApplyGenerated(project, ctx) {
   const defs = project.defs;
-  defs.tilesets = [...LDTK_AREAS.map(a => ldtkTilesetDef(ctx, a)), ldtkObjectsTilesetDef(ctx),
+  defs.tilesets = [...ctx.areas.map(a => ldtkTilesetDef(ctx, a)), ldtkObjectsTilesetDef(ctx),
     ...defs.tilesets.filter(t => !ldtkIsGen(t))];
   defs.enums = [...LDTK_ENUM_NAMES.map(n => ldtkEnumDef(ctx, n)), ...defs.enums.filter(e => !ldtkIsGen(e))];
 
@@ -457,10 +446,10 @@ function ldtkSerialize(project) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    LDTK_VERSION, LDTK_AREAS, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
+    LDTK_VERSION, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
     LDTK_PLACEABLE_ENEMIES, ldtkFieldDef, ldtkEntityDef, ldtkLayerDef, ldtkLayerInstance,
     ldtkTilesetUid, ldtkEnumUid, ldtkGroupUid, ldtkRuleUid,
-    ldtkParseEnemies, ldtkParsePalettes, ldtkBuildContext, ldtkRenderTileset, ldtkRenderObjects,
+    ldtkParseEnemies, ldtkBuildContext, ldtkRenderTileset, ldtkRenderObjects,
     ldtkMinimizeMasks, ldtkApplyGenerated, ldtkSerialize,
   };
 }

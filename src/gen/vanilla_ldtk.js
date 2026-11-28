@@ -5,7 +5,6 @@ const VLDTK_PAGE_W = 16 * LDTK_GRID;
 const VLDTK_ROWS = 13;
 // Area row 0 is at screen y 32, below the status bar
 const VLDTK_TOP = 32;
-const VLDTK_AREA_NAMES = ["water", "ground", "underground", "castle"];
 // GameTimerData: setting 0 is no timer
 const VLDTK_TIMERS = [0, 400, 300, 200];
 const VLDTK_START_X = 40;
@@ -30,7 +29,7 @@ function vanillaLdtkWorlds(lib, project, ctx) {
   const enemyById = new Map(ctx.placeableEnemies.map(e => [e.value, entDef("gen_" + e.name)]));
   const enemyEnumById = id => {
     const e = ctx.enemies.find(e => e.value === id);
-    if (!e) throw new Error(`vanilla_ldtk: enemy id ${id} is not in objects/objects.json`);
+    if (!e) throw new Error(`vanilla_ldtk: enemy id ${id} is not in project_settings.json`);
     return e.name;
   };
 
@@ -196,11 +195,11 @@ function vanillaLdtkWorlds(lib, project, ctx) {
   const levelJson = (l, worldX, worldY) => {
     const pxWid = l.decoded.width * LDTK_GRID, pxHei = VLDTK_ROWS * LDTK_GRID;
     const size = { uid: l.uid, pxWid, pxHei };
-    const tilesetUid = ldtkTilesetUid(VLDTK_AREA_NAMES[l.decoded.type]);
+    const tilesetUid = ldtkTilesetUid(ctx, ctx.areas[l.decoded.type]);
     const levelFields = {
-      world: l.ldtkWorld, level: l.ldtkLevel, scrollMode: "h_1way", areaType: VLDTK_AREA_NAMES[l.decoded.type],
+      world: l.ldtkWorld, level: l.ldtkLevel, scrollMode: "h_1way", areaType: ctx.areas[l.decoded.type],
       timer: VLDTK_TIMERS[l.decoded.header.gameTimerSetting],
-      music: l.decoded.header.cloudTypeOverride ? "cloud" : VLDTK_AREA_NAMES[l.decoded.type],
+      music: l.decoded.header.cloudTypeOverride ? "cloud" : ctx.areas[l.decoded.type],
       worldBehavior: "default",
     };
     return {

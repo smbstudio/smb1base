@@ -15,7 +15,7 @@ mod for Mario!
 - Easy to build; install [js65](https://jsnesx.github.io/js65/download/) (either with `npm install -g js65` or downloading the exe file and placing it in the local folder) and run `js65 build`,
   or just run `build.sh` or `build.bat` which do the same thing. The ROM is written to `build/smb1base.nes`
 
-- Flexible feature set (check out `build_options.inc` for all available options!)
+- Flexible feature set (check out `project_settings.json` for all available options!)
 
 - Multiple optional audio engines available to allow importing songs from modern tools like Famitracker or Famistudio
   - The latest DN famitracker is supported through bhop (https://github.com/Dn-Programming-Core-Management/Dn-FamiTracker/releases/)

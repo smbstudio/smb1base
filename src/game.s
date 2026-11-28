@@ -619,8 +619,8 @@ PrimaryGameSetup:
   lda #1
   sta FetchNewGameTimerFlag   ;set flag to load game timer from header
   sta PlayerSize              ;set player's size to small
-  lda #$02
-  sta NumberofLives           ;give each player three lives
+  lda #STARTING_LIVES-1
+  sta NumberofLives           ;lives are counted from 0
   sta OffScr_NumberofLives
 SecondaryGameSetup:
   jsr VramReset             ;returns A = 0
@@ -726,11 +726,11 @@ SetInitNTHigh:
   lda PrimaryHardMode      ;check to see if primary hard mode has been activated
   bne SetSecHard           ;if so, activate the secondary no matter where we're at
     lda WorldNumber          ;otherwise check world number
-    cmp #World5              ;if less than 5, do not activate secondary
+    cmp #SECONDARY_HARD_MODE_WORLD ;if before this world, do not activate secondary
     bcc CheckHalfway
       bne SetSecHard           ;if not equal to, then world > 5, thus activate
         lda LevelNumber          ;otherwise, world 5, so check level number
-        cmp #Level3              ;if 1 or 2, do not set secondary hard mode flag
+        cmp #SECONDARY_HARD_MODE_LEVEL ;if before this level, do not set secondary hard mode flag
         bcc CheckHalfway
   SetSecHard:
           inc SecondaryHardMode    ;set secondary hard mode flag for areas 5-3 and beyond
@@ -1069,7 +1069,7 @@ DontIncModeTask:
   lda PrimaryMsgCounter     ;otherwise load primary message counter
   beq ThankPlayer           ;if set to zero, branch to print first message
   ldy WorldNumber           ;check world number
-  cpy #World8
+  cpy #FINAL_WORLD
   bne MRetainerMsg          ;if not at world 8, skip to next part
   cmp #$03                  ;check primary message counter again
   bcc IncMsgCounter         ;if not at 3 yet (world 8 only), branch to increment
@@ -1088,7 +1088,7 @@ ThankPlayer:
 SecondPartMsg:
   iny                       ;increment Y to do world 8's message
   lda WorldNumber
-  cmp #World8               ;check world number
+  cmp #FINAL_WORLD          ;check world number
   beq EvalForMusic          ;if at world 8, branch to next part
   dey                       ;otherwise decrement Y for world 1-7's message
   cpy #$04                  ;if counter at 4 (world 1-7 only)
@@ -1131,7 +1131,7 @@ ExitMsgs:
   lda WorldEndTimer          ;check to see if world end timer expired
   bne EndExitOne             ;branch to leave if not
   ldy WorldNumber            ;check world number
-  cpy #World8                ;if on world 8, player is done with game, 
+  cpy #FINAL_WORLD           ;if on the final world, player is done with game, 
   bcs EndChkBButton          ;thus branch to read controller
   lda #$00
   sta AreaNumber             ;otherwise initialize area number used as offset

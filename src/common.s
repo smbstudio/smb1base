@@ -601,6 +601,9 @@ WorldAddrOffsets:
   .byte World3Areas-AreaAddrOffsets, World4Areas-AreaAddrOffsets
   .byte World5Areas-AreaAddrOffsets, World6Areas-AreaAddrOffsets
   .byte World7Areas-AreaAddrOffsets, World8Areas-AreaAddrOffsets
+.if .not LEVEL_FORMAT_LDTK
+  .assert * - WorldAddrOffsets = WORLD_COUNT, error, "project_settings.json game.world_count must be 8: the vanilla level data has exactly 8 worlds"
+.endif
 
 AreaAddrOffsets:
 World1Areas: .byte $25, $29, $c0, $26, $60

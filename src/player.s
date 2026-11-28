@@ -939,26 +939,26 @@ InitCSTimer: sta ClimbSideTimer       ;initialize timer here
 ;$00 - used to store offset to friction data
 
 JumpMForceData:
-      .byte $20, $20, $1e, $28, $28, $0d, $04
+      .byte PHYS_JUMP_FORCE_0, PHYS_JUMP_FORCE_1, PHYS_JUMP_FORCE_2, PHYS_JUMP_FORCE_3, PHYS_JUMP_FORCE_4, PHYS_JUMP_FORCE_5, PHYS_JUMP_FORCE_6
 
 FallMForceData:
-      .byte $70, $70, $60, $90, $90, $0a, $09
+      .byte PHYS_FALL_FORCE_0, PHYS_FALL_FORCE_1, PHYS_FALL_FORCE_2, PHYS_FALL_FORCE_3, PHYS_FALL_FORCE_4, PHYS_FALL_FORCE_5, PHYS_FALL_FORCE_6
 
 PlayerYSpdData:
-      .byte $fc, $fc, $fc, $fb, $fb, $fe, $ff
+      .byte PHYS_Y_SPEED_0, PHYS_Y_SPEED_1, PHYS_Y_SPEED_2, PHYS_Y_SPEED_3, PHYS_Y_SPEED_4, PHYS_Y_SPEED_5, PHYS_Y_SPEED_6
 
 InitMForceData:
-      .byte $00, $00, $00, $00, $00, $80, $00
+      .byte PHYS_INIT_FORCE_0, PHYS_INIT_FORCE_1, PHYS_INIT_FORCE_2, PHYS_INIT_FORCE_3, PHYS_INIT_FORCE_4, PHYS_INIT_FORCE_5, PHYS_INIT_FORCE_6
 
 MaxLeftXSpdData:
-      .byte $d8, $e8, $f0
+      .byte PHYS_MAX_LEFT_RUN, PHYS_MAX_LEFT_WALK, PHYS_MAX_LEFT_WATER
 
 MaxRightXSpdData:
-      .byte $28, $18, $10
-      .byte $0c ;used for pipe intros
+      .byte PHYS_MAX_RIGHT_RUN, PHYS_MAX_RIGHT_WALK, PHYS_MAX_RIGHT_WATER
+      .byte PHYS_AUTOWALK_SPEED ;used for pipe intros
 
 FrictionData:
-      .byte $e4, $98, $d0
+      .byte PHYS_FRICTION_RUN, PHYS_FRICTION_WALK, PHYS_FRICTION_FAST
 
 Climb_Y_SpeedData:
       .byte $00, $ff, $01
@@ -1020,16 +1020,16 @@ InitJS:    lda #$20                   ;set jump/swim timer
            lda #$01                   ;set player state to jumping/swimming
            sta Player_State
            lda Player_XSpeedAbsolute  ;check value related to walking/running speed
-           cmp #$09
+           cmp #PHYS_JUMP_MIN_SPEED_1
            bcc ChkWtr                 ;branch if below certain values, increment Y
            iny                        ;for each amount equal or exceeded
-           cmp #$10
+           cmp #PHYS_JUMP_MIN_SPEED_2
            bcc ChkWtr
            iny
-           cmp #$19
+           cmp #PHYS_JUMP_MIN_SPEED_3
            bcc ChkWtr
            iny
-           cmp #$1c
+           cmp #PHYS_JUMP_MIN_SPEED_4
            bcc ChkWtr                 ;note that for jumping, range is 0-4 for Y
            iny
 ChkWtr:    lda #$01                   ;set value here (apparently always set to 1)

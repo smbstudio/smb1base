@@ -28,7 +28,7 @@ MSPR_OFFSET_MASK = %00111111
 .define MetaspriteOffset(b) 0+((b) & MSPR_OFFSET_MASK)
 
 ; Sprite attribute bits used in metasprite data (also set by "flip_h", "flip_v" and "force_palette" in
-; objects.json). If NO_PALETTE is set, then the palette value from the object in the game will not be
+; project_settings.json). If NO_PALETTE is set, then the palette value from the object in the game will not be
 ; applied, and the palette bits in the metasprite are used instead.
 SPR_FLIP_H = %01000000 << 8
 SPR_FLIP_V = %10000000 << 8
