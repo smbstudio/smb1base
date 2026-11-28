@@ -34,7 +34,7 @@
     "spriteTile": {
       "type": "string",
       "format": "sprite-tile",
-      "pattern": "^\\$[0-3][0-9A-Fa-f]$",
+      "pattern": "^\\$(0?[0-9A-Fa-f]|[1-3][0-9A-Fa-f])$",
       "description": "Sprite tile $00-$3F in the object's CHR bank"
     },
     "bgTile": {
@@ -45,6 +45,7 @@
     },
     "metatileRef": {
       "type": "integer",
+      "format": "metatile-ref",
       "minimum": 0,
       "maximum": 255,
       "description": "Id of an existing metatile"
@@ -118,6 +119,80 @@
       "minimum": 0,
       "maximum": 3,
       "description": "Palette index"
+    },
+    "paletteSet": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/palette"
+      },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "tile": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/spriteTile"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tile"
+          ],
+          "properties": {
+            "tile": {
+              "$ref": "#/$defs/spriteTile"
+            },
+            "flip_h": {
+              "type": "boolean",
+              "description": "Flip horizontally"
+            },
+            "flip_v": {
+              "type": "boolean",
+              "description": "Flip vertically"
+            },
+            "force_palette": {
+              "$ref": "#/$defs/paletteIndex",
+              "description": "Use this palette instead of the metasprite's"
+            }
+          }
+        }
+      ]
+    },
+    "sprite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tile",
+        "x",
+        "y"
+      ],
+      "properties": {
+        "tile": {
+          "$ref": "#/$defs/spriteTile"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "vram": {
+          "$ref": "#/$defs/vramSlot"
+        },
+        "flip_h": {
+          "type": "boolean",
+          "description": "Flip horizontally"
+        },
+        "flip_v": {
+          "type": "boolean",
+          "description": "Flip vertically"
+        },
+        "force_palette": {
+          "$ref": "#/$defs/paletteIndex",
+          "description": "Use this palette instead of the metasprite's"
+        }
+      }
     }
   },
   "properties": {
@@ -172,7 +247,23 @@
               "default": 0,
               "description": "Reserve this many bytes of battery-backed SRAM starting at $6000 for user save data. The engine leaves this area untouched. 0 leaves all 8 KiB available for engine allocations."
             }
-          }
+          },
+          "x-exclusive": [
+            [
+              "MAPPER_MMC5",
+              "MAPPER_MMC3"
+            ]
+          ],
+          "required": [
+            "USE_SMB2J_FEATURES",
+            "MAPPER_MMC5",
+            "MAPPER_MMC3",
+            "MULTIPLE_POWERUPS_ON_SCREEN",
+            "USE_LOOPING_ANIM_CYCLE",
+            "LEVEL_FORMAT_LDTK",
+            "HUD_MODE",
+            "USER_SRAM_SIZE"
+          ]
         },
         "audio": {
           "type": "object",
@@ -253,7 +344,31 @@
               "default": false,
               "description": "Use VRC7 expansion audio."
             }
-          }
+          },
+          "x-exclusive": [
+            [
+              "USE_VANILLA_MUSIC",
+              "USE_FAMISTUDIO_MUSIC",
+              "USE_BHOP_MUSIC"
+            ]
+          ],
+          "required": [
+            "USE_VANILLA_MUSIC",
+            "USE_FAMISTUDIO_MUSIC",
+            "USE_BHOP_MUSIC",
+            "DPCM_BANK_COUNT",
+            "VANILLA_SRAM_RESERVE",
+            "FAMISTUDIO_SRAM_RESERVE",
+            "BHOP_SRAM_RESERVE",
+            "USE_VANILLA_SFX",
+            "USE_CUSTOM_ENGINE_SFX",
+            "FAMISTUDIO_USE_FAMITRACKER_TEMPO",
+            "FAMISTUDIO_USE_VOLUME_TRACK",
+            "FAMISTUDIO_CFG_DPCM_SUPPORT",
+            "BHOP_PATTERN_BANKING",
+            "USE_MMC5_AUDIO",
+            "USE_VRC7_AUDIO"
+          ]
         },
         "mouse": {
           "type": "object",
@@ -304,7 +419,18 @@
               "default": 239,
               "description": "Cursor bound (1-255). The default gives a reasonable on screen area."
             }
-          }
+          },
+          "required": [
+            "USE_MOUSE_SUPPORT",
+            "MOUSE_DISPLAY_CURSOR",
+            "MOUSE_READ_FROM_PORT",
+            "MOUSE_CONFIG_CONTROLLER_SIZE",
+            "MOUSE_CONFIG_SENSITIVITY",
+            "MOUSE_X_MINIMUM",
+            "MOUSE_X_MAXIMUM",
+            "MOUSE_Y_MINIMUM",
+            "MOUSE_Y_MAXIMUM"
+          ]
         },
         "debug": {
           "type": "object",
@@ -330,36 +456,670 @@
               "default": false,
               "description": "Enable to show a red overlay on the screen that is a visual estimate for how long it took to process the frame. The larger the red overlay, the more time it took to process the frame"
             }
+          },
+          "required": [
+            "DEBUG_WORLD_SELECT",
+            "PRINT_METASPRITE_IDS",
+            "DEBUG_ADD_EXTRA_LAG",
+            "DEBUG_DISPLAY_VISUAL_FRAMETIME"
+          ]
+        }
+      },
+      "required": [
+        "general",
+        "audio",
+        "mouse",
+        "debug"
+      ]
+    },
+    "game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "starting_lives",
+        "world_count",
+        "final_world",
+        "secondary_hard_mode",
+        "bowser_hammer_world"
+      ],
+      "properties": {
+        "starting_lives": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128,
+          "description": "Lives at the start of a new game"
+        },
+        "world_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255,
+          "description": "Number of worlds"
+        },
+        "final_world": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255,
+          "description": "World that ends the game. Cannot be more than the world count"
+        },
+        "secondary_hard_mode": {
+          "$ref": "#/$defs/worldLevel",
+          "description": "World and level where secondary hard mode starts"
+        },
+        "bowser_hammer_world": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "description": "World where Bowser starts throwing hammers"
+        }
+      }
+    },
+    "player": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "physics"
+      ],
+      "properties": {
+        "physics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jump",
+            "max_speed",
+            "autowalk_right_speed",
+            "friction"
+          ],
+          "properties": {
+            "jump": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "jump_force",
+                  "fall_force",
+                  "y_speed",
+                  "init_force"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "enum": [
+                      "standing",
+                      "walk",
+                      "fast_walk",
+                      "run",
+                      "full_run",
+                      "swim",
+                      "swim_whirlpool"
+                    ],
+                    "readOnly": true
+                  },
+                  "min_speed": {
+                    "$ref": "#/$defs/signedSpeed",
+                    "description": "Minimum horizontal speed to use this entry"
+                  },
+                  "jump_force": {
+                    "$ref": "#/$defs/subpixelForce",
+                    "description": "Gravity while rising"
+                  },
+                  "fall_force": {
+                    "$ref": "#/$defs/subpixelForce",
+                    "description": "Gravity while falling"
+                  },
+                  "y_speed": {
+                    "$ref": "#/$defs/signedSpeed",
+                    "description": "Initial vertical speed. Negative ($80-$FF) is upward"
+                  },
+                  "init_force": {
+                    "$ref": "#/$defs/subpixelForce",
+                    "description": "Initial subpixel force"
+                  }
+                }
+              },
+              "minItems": 7,
+              "maxItems": 7,
+              "description": "Order is fixed. walk through full_run need min_speed"
+            },
+            "max_speed": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "run",
+                "walk",
+                "water"
+              ],
+              "properties": {
+                "run": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "left",
+                    "right"
+                  ],
+                  "properties": {
+                    "left": {
+                      "$ref": "#/$defs/signedSpeed"
+                    },
+                    "right": {
+                      "$ref": "#/$defs/signedSpeed"
+                    }
+                  }
+                },
+                "walk": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "left",
+                    "right"
+                  ],
+                  "properties": {
+                    "left": {
+                      "$ref": "#/$defs/signedSpeed"
+                    },
+                    "right": {
+                      "$ref": "#/$defs/signedSpeed"
+                    }
+                  }
+                },
+                "water": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "left",
+                    "right"
+                  ],
+                  "properties": {
+                    "left": {
+                      "$ref": "#/$defs/signedSpeed"
+                    },
+                    "right": {
+                      "$ref": "#/$defs/signedSpeed"
+                    }
+                  }
+                }
+              }
+            },
+            "autowalk_right_speed": {
+              "$ref": "#/$defs/signedSpeed"
+            },
+            "friction": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "run",
+                "walk",
+                "fast"
+              ],
+              "properties": {
+                "run": {
+                  "$ref": "#/$defs/subpixelForce"
+                },
+                "walk": {
+                  "$ref": "#/$defs/subpixelForce"
+                },
+                "fast": {
+                  "$ref": "#/$defs/subpixelForce"
+                }
+              }
+            }
           }
         }
       }
     },
-    "game": {
-      "type": "object"
-    },
-    "player": {
-      "type": "object"
-    },
     "area_types": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "background_color",
+          "palette"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "water",
+              "ground",
+              "underground",
+              "castle"
+            ],
+            "readOnly": true
+          },
+          "background_color": {
+            "$ref": "#/$defs/nesColor"
+          },
+          "palette": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bg",
+              "sprite"
+            ],
+            "properties": {
+              "bg": {
+                "$ref": "#/$defs/paletteSet"
+              },
+              "sprite": {
+                "$ref": "#/$defs/paletteSet"
+              }
+            }
+          }
+        }
+      },
+      "minItems": 4,
+      "maxItems": 4
     },
     "palettes": {
-      "type": "object"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "day_snow",
+        "night_snow",
+        "mushroom",
+        "bowser",
+        "bg_color_ctrl",
+        "player"
+      ],
+      "properties": {
+        "day_snow": {
+          "$ref": "#/$defs/palette"
+        },
+        "night_snow": {
+          "$ref": "#/$defs/palette"
+        },
+        "mushroom": {
+          "$ref": "#/$defs/palette"
+        },
+        "bowser": {
+          "$ref": "#/$defs/palette"
+        },
+        "bg_color_ctrl": {
+          "$ref": "#/$defs/palette"
+        },
+        "player": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mario",
+            "luigi",
+            "fiery"
+          ],
+          "properties": {
+            "mario": {
+              "$ref": "#/$defs/palette"
+            },
+            "luigi": {
+              "$ref": "#/$defs/palette"
+            },
+            "fiery": {
+              "$ref": "#/$defs/palette"
+            }
+          }
+        }
+      }
     },
     "objects": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "frames"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "description": "Other names for the same id"
+          },
+          "palette": {
+            "$ref": "#/$defs/paletteIndex"
+          },
+          "chr": {
+            "type": "string",
+            "format": "object-chr",
+            "description": "CHR set used by the object"
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/metaspriteRef"
+            }
+          }
+        }
+      },
+      "x-label": [
+        "id",
+        "name"
+      ]
     },
     "object_defaults": {
-      "type": "object"
+      "type": "object",
+      "description": "Default draw settings for the metasprites of each object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "vram": {
+            "$ref": "#/$defs/vramSlot"
+          },
+          "bank": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/chrBank"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "description": "CHR bank symbol"
+          },
+          "palette": {
+            "$ref": "#/$defs/paletteIndex"
+          },
+          "x_offset": {
+            "type": "integer",
+            "description": "Pixels added to every sprite's x"
+          },
+          "y_offset": {
+            "type": "integer",
+            "description": "Pixels added to every sprite's y"
+          },
+          "no_mirror": {
+            "type": "boolean",
+            "description": "Use the same sprites when facing left"
+          }
+        }
+      }
     },
     "metasprites": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "object"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "format": "object-default-ref"
+          },
+          "frame": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "if": {
+            "$ref": "#/$defs/optionRef",
+            "description": "Only include when this build option is on"
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/tile"
+            },
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "Up to 4 tiles in a 2x2 box"
+          },
+          "sprites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/sprite"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "Freely placed sprites"
+          },
+          "duplicate": {
+            "$ref": "#/$defs/metaspriteRef",
+            "description": "Reuse an earlier metasprite"
+          },
+          "vram": {
+            "$ref": "#/$defs/vramSlot"
+          },
+          "bank": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/chrBank"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "description": "CHR bank symbol"
+          },
+          "palette": {
+            "$ref": "#/$defs/paletteIndex"
+          },
+          "x_offset": {
+            "type": "integer",
+            "description": "Pixels added to every sprite's x"
+          },
+          "y_offset": {
+            "type": "integer",
+            "description": "Pixels added to every sprite's y"
+          },
+          "no_mirror": {
+            "type": "boolean",
+            "description": "Use the same sprites when facing left"
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "tiles",
+                "sprites"
+              ]
+            },
+            {
+              "required": [
+                "tiles",
+                "duplicate"
+              ]
+            },
+            {
+              "required": [
+                "sprites",
+                "duplicate"
+              ]
+            }
+          ]
+        }
+      },
+      "maxItems": 256,
+      "x-label": [
+        "object",
+        "frame"
+      ]
     },
     "metatiles": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "tl",
+          "bl",
+          "tr",
+          "br",
+          "palette",
+          "flags"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "The top two bits must equal the palette"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "tl": {
+            "$ref": "#/$defs/bgTile"
+          },
+          "bl": {
+            "$ref": "#/$defs/bgTile"
+          },
+          "tr": {
+            "$ref": "#/$defs/bgTile"
+          },
+          "br": {
+            "$ref": "#/$defs/bgTile"
+          },
+          "palette": {
+            "$ref": "#/$defs/paletteIndex"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "solid",
+                "climb",
+                "bump"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "behavior": {
+            "type": "string",
+            "enum": [
+              "none",
+              "coin",
+              "hidden",
+              "vine",
+              "flagpole",
+              "axe",
+              "jumpspring",
+              "pipe_down_left",
+              "pipe_down_right",
+              "pipe_side_top",
+              "pipe_side_bottom",
+              "brick_item",
+              "brick_coins",
+              "qblock",
+              "bumped",
+              "water"
+            ],
+            "description": "flagpole and vine need the climb flag"
+          }
+        }
+      },
+      "maxItems": 256,
+      "x-label": [
+        "id",
+        "name"
+      ]
     },
     "landforms": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "tiles"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Must equal the position in the list"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "tiles": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "center"
+            ],
+            "properties": {
+              "center": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "top_left": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "top": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "top_right": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "left": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "right": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "bottom_left": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "bottom": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "bottom_right": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "inner_tl": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "inner_tr": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "inner_bl": {
+                "$ref": "#/$defs/metatileRef"
+              },
+              "inner_br": {
+                "$ref": "#/$defs/metatileRef"
+              }
+            }
+          }
+        }
+      },
+      "maxItems": 256,
+      "x-label": [
+        "id",
+        "name"
+      ]
+    },
+    "$schema": {
+      "type": "string"
     }
-  }
+  },
+  "additionalProperties": false
 }
