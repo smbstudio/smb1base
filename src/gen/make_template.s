@@ -129,9 +129,9 @@ const project = {
   identifierStyle: "Free", toc: [], worldLayout: "GridVania", worldGridWidth: PAGE_W, worldGridHeight: PAGE_H,
   defaultLevelWidth: LEVEL_W, defaultLevelHeight: LEVEL_H, defaultPivotX: 0, defaultPivotY: 0,
   defaultGridSize: GRID, defaultEntityWidth: GRID, defaultEntityHeight: GRID,
-  bgColor: "#40465B", defaultLevelBgColor: "#9290FF", minifyJson: false, externalLevels: false,
+  bgColor: "#40465B", defaultLevelBgColor: "#9290FF", minifyJson: true, externalLevels: false,
   exportTiled: false, simplifiedExport: false, imageExportMode: "None", exportLevelBg: true, exportPng: null,
-  pngFilePattern: null, backupOnSave: false, backupLimit: 10, backupRelPath: null,
+  pngFilePattern: null, backupOnSave: true, backupLimit: 10, backupRelPath: null,
   levelNamePattern: "Level_%idx", tutorialDesc: null, customCommands: [], flags: [], __FORCED_REFS: {},
   defs: {
     layers, entities, tilesets: [], enums: [], externalEnums: [], levelFields: levelFields.map(f => f[0]),
@@ -155,7 +155,12 @@ ldtkApplyGenerated(project, ctx);
 // Replace the blank template level with the vanilla game
 const vanillaLib = vanillaLoad({ level: levelvanillafile.text, levelCommon: levelcommonfile.text,
   common: commonfile.text, player: playerfile.text });
-project.levels = vanillaLdtkLevels(vanillaLib, project, ctx);
+// One LDtk world per game world. The project wide layout fields are null in multi world projects.
+project.worlds = vanillaLdtkWorlds(vanillaLib, project, ctx);
+project.levels = [];
+project.flags.push("MultiWorlds");
+Object.assign(project, { worldLayout: null, worldGridWidth: null, worldGridHeight: null,
+  defaultLevelWidth: null, defaultLevelHeight: null });
 const bytes = new TextEncoder().encode(ldtkSerialize(project));
 
 a.segment("LDTK_PROJECT");

@@ -311,7 +311,7 @@ function ldtkEnsureEnemyLayer(project) {
   for (const l of layers) {
     if (l !== def && l.type === "Entities" && !l.excludedTags.includes(LDTK_ENEMY_TAG)) l.excludedTags.push(LDTK_ENEMY_TAG);
   }
-  for (const level of project.levels) {
+  for (const level of [...project.levels, ...project.worlds.flatMap(w => w.levels)]) {
     if (level.layerInstances.some(i => i.layerDefUid === def.uid)) continue;
     const iid = `00000000-0000-4000-9000-${String(level.uid).padStart(12, "0")}`;
     level.layerInstances.splice(layers.indexOf(def), 0, ldtkLayerInstance(def, level, iid));
@@ -451,7 +451,8 @@ function ldtkLandformColor(index) {
 }
 
 function ldtkSerialize(project) {
-  return JSON.stringify(project, null, "\t") + "\n";
+  // Match LDtk's own save so that saving from the editor doesn't rewrite the whole file
+  return JSON.stringify(project, null, project.minifyJson ? undefined : "\t") + "\n";
 }
 
 if (typeof module !== "undefined" && module.exports) {
