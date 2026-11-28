@@ -14,7 +14,10 @@
 ;   "objects": [ {id, name, aliases, frames}, ... ]
 ;     The game's object (enemy) ids. Each name and alias becomes an asm constant with the id (inc/constants.inc).
 ;       frames    - Full names of the metasprites the object is drawn with. Informational for tools, but each
-;                   name must exist.
+;                   name must exist. Tools draw the object with the first one.
+;       palette   - Optional, tools only: palette bits the game code ORs into the frame's palette (red koopas)
+;       chr       - Optional, tools only: sprite CHR in vram 2-3. "enemies" (default), "castle" (CHR_SPR_CASTLE)
+;                   or "castle_end" (CHR_SPR_CASTLE_END in vram 3)
 ;
 ;   "defaults": { NAME: defaults, ... }
 ;     Defaults shared by every metasprite with "object": NAME. Any of them can be overridden on a single frame.

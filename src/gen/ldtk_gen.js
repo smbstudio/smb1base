@@ -52,7 +52,63 @@ function ldtkParseEnemies(objectsJsonText) {
     .sort((a, b) => a.value - b.value);
 }
 
-// First 16 bytes (the BG palettes) of each area's PaletteData block in src/reset.s
+const LDTK_OBJECTS_TILESET_UID = 1000010;
+const LDTK_OBJECTS_TILESET_WIDTH = 256;
+const SPR_FLIP_H = 0x40, SPR_FLIP_V = 0x80;
+
+// The sprites of an object's first frame, the same layout src/metasprite.s builds (the unmirrored data).
+// x/y are relative to the object's 16x16 entity box, whose top left is the object position + (0, 8): where a
+// 1x2 metasprite with no offset draws.
+function ldtkObjectSprites(json, object) {
+  if (!object.frames.length) return null;
+  const byName = new Map(json.metasprites.map(m => [m.frame === undefined ? m.object : `${m.object}_${m.frame}`, m]));
+  let entry = byName.get(object.frames[0]);
+  while (entry.duplicate) entry = byName.get(entry.duplicate);
+  const defaults = json.defaults[entry.object] ?? {};
+  const get = (field, fallback) => entry[field] ?? defaults[field] ?? fallback;
+  const palette = get("palette") | (object.palette ?? 0);
+  const xOff = get("x_offset", 0), yOff = get("y_offset", 0) - 8;
+  const sprite = (t, vram, x, y) => {
+    const spec = typeof t === "string" ? { tile: t } : t;
+    return {
+      tile: ldtkHex(spec.tile), vram, x, y,
+      attr: (spec.flip_h ? SPR_FLIP_H : 0) | (spec.flip_v ? SPR_FLIP_V : 0),
+      palette: spec.force_palette ?? palette,
+    };
+  };
+  if (entry.tiles) {
+    const pos = [[0, 8], [8, 8], [0, 24], [8, 24]];
+    return entry.tiles.map((t, i) => sprite(t, get("vram", 0), pos[i][0] + xOff, pos[i][1] + yOff));
+  }
+  return entry.sprites.map(s => sprite(s, s.vram ?? get("vram", 0), s.x + xOff, s.y + yOff));
+}
+
+// Where each placeable enemy's image goes in gen_objects.png, and the entity pivot that lines it up.
+// LDtk draws a FullSizeUncropped tile with its pivot point on the entity's pivot, and grid snapping puts the
+// pivot at (cell + pivot) * 16. So for an image starting minX left of the box and w wide, pivotX*(16 - w) = minX.
+function ldtkLayoutObjects(json, placeable) {
+  const pad = extra => extra <= 0 ? 0 : 1 << Math.ceil(Math.log2(extra));
+  let x = 0, y = 0, rowHeight = 0;
+  const layout = new Map();
+  for (const e of placeable) {
+    const sprites = ldtkObjectSprites(json, json.objects.find(o => o.name === e.name));
+    if (!sprites) continue;
+    const minX = Math.min(0, ...sprites.map(s => s.x)), maxX = Math.max(LDTK_GRID, ...sprites.map(s => s.x + 8));
+    const minY = Math.min(0, ...sprites.map(s => s.y)), maxY = Math.max(LDTK_GRID, ...sprites.map(s => s.y + 16));
+    // A power of two overhang keeps pivot * 16 a whole pixel, so the image doesn't land a pixel off
+    const w = LDTK_GRID + pad(maxX - minX - LDTK_GRID), h = LDTK_GRID + pad(maxY - minY - LDTK_GRID);
+    if (x + w > LDTK_OBJECTS_TILESET_WIDTH) { x = 0; y += rowHeight; rowHeight = 0; }
+    layout.set(e.name, {
+      sprites, x, y, w, h, originX: -minX, originY: -minY,
+      pivotX: w === LDTK_GRID ? 0 : -minX / (w - LDTK_GRID), pivotY: h === LDTK_GRID ? 0 : -minY / (h - LDTK_GRID),
+    });
+    x += w;
+    rowHeight = Math.max(rowHeight, h);
+  }
+  return { layout, height: Math.ceil((y + rowHeight) / LDTK_GRID) * LDTK_GRID };
+}
+
+// The 32 bytes (BG then sprite palettes) of each area's PaletteData block in src/reset.s
 function ldtkParsePalettes(resetText) {
   const out = {};
   for (const area of LDTK_AREAS) {
@@ -65,7 +121,7 @@ function ldtkParsePalettes(resetText) {
       const m = /^\s*\.byte\s+(.*)$/.exec(line);
       if (m) bytes.push(...m[1].split(",").map(s => ldtkHex(s.trim())));
     }
-    out[area] = bytes.slice(0, 16);
+    out[area] = bytes.slice(0, 32);
   }
   return out;
 }
@@ -80,15 +136,18 @@ function ldtkBuildContext(metatilesJsonText, objectsJsonText) {
   for (const id of ids) if (id > 255) throw new Error("metatile id " + id + " doesn't fit the 16x16 tileset");
   const resolved = landformBuildSets(json.landforms, ids);
   const enemies = ldtkParseEnemies(objectsJsonText);
+  const placeableEnemies = LDTK_PLACEABLE_ENEMIES.map(name => {
+    const e = enemies.find(e => e.name === name);
+    if (!e) throw new Error("enemy " + name + " is not in objects/objects.json");
+    return e;
+  });
   return {
     metatiles,
-    placeableEnemies: LDTK_PLACEABLE_ENEMIES.map(name => {
-      const e = enemies.find(e => e.name === name);
-      if (!e) throw new Error("enemy " + name + " is not in objects/objects.json");
-      return e;
-    }),
+    placeableEnemies,
+    objectImages: ldtkLayoutObjects(JSON.parse(objectsJsonText), placeableEnemies),
     landforms: json.landforms.map((l, i) => ({ id: l.id, name: l.name, tiles: resolved[i] })),
     enemies,
+    objectsJsonText,
     behaviors: [...new Set(metatiles.map(m => m.behavior).filter(Boolean))],
   };
 }
@@ -153,11 +212,68 @@ function ldtkEntityDef(identifier, uid, color, fields, opts = {}) {
   };
 }
 
-function ldtkEnemyDef(enemy) {
+function ldtkObjectsTilesetDef(ctx) {
+  return {
+    __cWid: LDTK_OBJECTS_TILESET_WIDTH / LDTK_GRID, __cHei: ctx.objectImages.height / LDTK_GRID,
+    identifier: "gen_objects", uid: LDTK_OBJECTS_TILESET_UID, relPath: "tilesets/gen_objects.png", embedAtlas: null,
+    pxWid: LDTK_OBJECTS_TILESET_WIDTH, pxHei: ctx.objectImages.height, tileGridSize: LDTK_GRID, spacing: 0, padding: 0,
+    tags: [], tagsSourceEnumUid: null, enumTags: [], customData: [], savedSelections: [], cachedPixelData: null,
+  };
+}
+
+// The entity box stays one metatile and the frame is drawn full size around it (see ldtkLayoutObjects).
+// The pivot is per enemy, so an instance's box top left is px - __pivot * 16.
+function ldtkEnemyDef(ctx, enemy) {
   const fields = ["hardMode", "respawn"].map((name, n) =>
     ldtkFieldDef(name, ldtkEnemyFieldUid(enemy.value, n), "Bool", { default: false }));
-  return ldtkEntityDef("gen_" + enemy.name, ldtkEnemyUid(enemy.value), "#E0504B", fields,
+  const def = ldtkEntityDef("gen_" + enemy.name, ldtkEnemyUid(enemy.value), "#E0504B", fields,
     { tags: [LDTK_ENEMY_TAG] });
+  const image = ctx.objectImages.layout.get(enemy.name);
+  // Objects with no frames (firebars, small lifts) stay a plain rectangle
+  if (!image) return def;
+  const tileRect = { tilesetUid: LDTK_OBJECTS_TILESET_UID, x: image.x, y: image.y, w: image.w, h: image.h };
+  return {
+    ...def, renderMode: "Tile", tilesetId: LDTK_OBJECTS_TILESET_UID, tileRenderMode: "FullSizeUncropped",
+    tileRect, uiTileRect: tileRect, fillOpacity: 0, lineOpacity: 0.5, pivotX: image.pivotX, pivotY: image.pivotY,
+  };
+}
+
+// Renders each placeable enemy's first frame into gen_objects.png with the ground sprite palettes.
+// vram 1 is the misc sprites, vram 2-3 the enemy (or castle) pages, as the game banks them.
+function ldtkRenderObjects(png, ctx, palettes, chr) {
+  const { layout, height } = ctx.objectImages;
+  const width = LDTK_OBJECTS_TILESET_WIDTH;
+  const data = new Uint8Array(width * height * 4);
+  const pages = {
+    enemies: [null, chr.misc, chr.enemies.subarray(0, 0x400), chr.enemies.subarray(0x400, 0x800)],
+    castle: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x400, 0x800)],
+    castle_end: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x800, 0xc00)],
+  };
+  const objects = JSON.parse(ctx.objectsJsonText).objects;
+  for (const [name, image] of layout) {
+    const chrSet = objects.find(o => o.name === name).chr ?? "enemies";
+    if (!pages[chrSet]) throw new Error(`object ${name}: unknown chr "${chrSet}"`);
+    for (const s of image.sprites) {
+      const page = pages[chrSet][s.vram];
+      if (!page) throw new Error(`object ${name}: vram ${s.vram} has no CHR the editor can draw`);
+      // 8x16 sprites: the even tile on top, a vertical flip swaps the halves too
+      const halves = [s.tile & 0x3e, (s.tile & 0x3e) + 1];
+      if (s.attr & SPR_FLIP_V) halves.reverse();
+      halves.forEach((t, half) => {
+        const px = decodeTile(page.subarray(t * 16, t * 16 + 16));
+        for (let i = 0; i < 64; i++) {
+          let tx = i & 7, ty = i >> 3;
+          if (s.attr & SPR_FLIP_H) tx = 7 - tx;
+          if (s.attr & SPR_FLIP_V) ty = 7 - ty;
+          const color = px[ty * 8 + tx];
+          if (color === 0) continue;
+          const x = image.x + image.originX + s.x + (i & 7), y = image.y + image.originY + s.y + half * 8 + (i >> 3);
+          data.set([...LDTK_NES_RGB[palettes.ground[16 + s.palette * 4 + color] & 0x3f], 255], (y * width + x) * 4);
+        }
+      });
+    }
+  }
+  return png.encode({ width, height, data });
 }
 
 function ldtkLayerDef(identifier, uid, type, extra = {}) {
@@ -310,10 +426,11 @@ const ldtkIsGen = o => typeof o.identifier === "string" ? o.identifier.startsWit
 // Replaces every generator-owned definition in the parsed .ldtk and leaves the rest alone.
 function ldtkApplyGenerated(project, ctx) {
   const defs = project.defs;
-  defs.tilesets = [...LDTK_AREAS.map(a => ldtkTilesetDef(ctx, a)), ...defs.tilesets.filter(t => !ldtkIsGen(t))];
+  defs.tilesets = [...LDTK_AREAS.map(a => ldtkTilesetDef(ctx, a)), ldtkObjectsTilesetDef(ctx),
+    ...defs.tilesets.filter(t => !ldtkIsGen(t))];
   defs.enums = [...LDTK_ENUM_NAMES.map(n => ldtkEnumDef(ctx, n)), ...defs.enums.filter(e => !ldtkIsGen(e))];
 
-  defs.entities = [...ctx.placeableEnemies.map(ldtkEnemyDef), ...defs.entities.filter(e => !ldtkIsGen(e))];
+  defs.entities = [...ctx.placeableEnemies.map(e => ldtkEnemyDef(ctx, e)), ...defs.entities.filter(e => !ldtkIsGen(e))];
   ldtkEnsureEnemyLayer(project);
 
   const layer = defs.layers.find(l => l.identifier === LDTK_LANDFORM_LAYER);
@@ -342,7 +459,7 @@ if (typeof module !== "undefined" && module.exports) {
     LDTK_VERSION, LDTK_AREAS, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
     LDTK_PLACEABLE_ENEMIES, ldtkFieldDef, ldtkEntityDef, ldtkLayerDef, ldtkLayerInstance,
     ldtkTilesetUid, ldtkEnumUid, ldtkGroupUid, ldtkRuleUid,
-    ldtkParseEnemies, ldtkParsePalettes, ldtkBuildContext, ldtkRenderTileset,
+    ldtkParseEnemies, ldtkParsePalettes, ldtkBuildContext, ldtkRenderTileset, ldtkRenderObjects,
     ldtkMinimizeMasks, ldtkApplyGenerated, ldtkSerialize,
   };
 }
