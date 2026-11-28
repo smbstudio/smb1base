@@ -13,10 +13,12 @@
 .segment "TILESET_GROUND"     :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_ground.png"
 .segment "TILESET_UNDERGROUND" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_underground.png"
 .segment "TILESET_CASTLE"     :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_castle.png"
+.segment "TILESET_OBJECTS"    :mem 0 :size $40000  :off 0 :out "levels/tilesets/gen_objects.png"
 .segment "STAMP"              :mem 0 :size $100    :off 0 :out "build/ldtk_tools.stamp"
 
 .jsmodule png
 .jsinput chrfiles, "chr/bg_*.chr"
+.jsinput sprchrfiles, "chr/sprites_*.chr"
 .jsinput ldtkfile, "levels/project.ldtk"
 .jsinput metatilefile, "metatiles/metatiles.json"
 .jsinput objectsfile, "objects/objects.json"
@@ -40,7 +42,7 @@ function emitBytes(segment, bytes) {
 }
 
 const chrBytes = name => {
-  const f = chrfiles.find(f => f.path.split(/[\\/]/).pop() === name + ".chr");
+  const f = [...chrfiles, ...sprchrfiles].find(f => f.path.split(/[\\/]/).pop() === name + ".chr");
   if (!f) throw new Error("chr/" + name + ".chr is missing, run `js65 build` once to extract it from the base rom");
   return f.bytes;
 };
@@ -54,12 +56,13 @@ function hashText(text) {
 
 const ctx = ldtkBuildContext(metatilefile.text, objectsfile.text);
 const palettes = ldtkParsePalettes(resetfile.text);
-const chr = ["common", ...LDTK_AREAS].map(name => Array.from(chrBytes("bg_" + name)));
+const chr = [...["common", ...LDTK_AREAS].map(name => "bg_" + name), "sprites_misc", "sprites_enemies", "sprites_castle"]
+  .map(name => Array.from(chrBytes(name)));
 const code = [landformsource, chrtoolssource, ldtkgensource].map(f => f.text.replace(/\r/g, ""));
 const hash = hashText(JSON.stringify([ctx, palettes, chr, code]));
 
 const upToDate = stampfiles.some(f => f.text.trim() === hash) &&
-  LDTK_AREAS.every(area => tilesetfiles.some(f => f.path.endsWith("gen_" + area + ".png")));
+  [...LDTK_AREAS, "objects"].every(name => tilesetfiles.some(f => f.path.endsWith("gen_" + name + ".png")));
 
 // js65 leaves the output file of an empty segment untouched
 if (!upToDate) {
@@ -69,6 +72,8 @@ if (!upToDate) {
     const image = ldtkRenderTileset(png, ctx, area, palettes, chrBytes("bg_common"), chrBytes("bg_" + area));
     emitBytes("TILESET_" + area.toUpperCase(), image);
   }
+  emitBytes("TILESET_OBJECTS", ldtkRenderObjects(png, ctx, palettes,
+    { misc: chrBytes("sprites_misc"), enemies: chrBytes("sprites_enemies"), castle: chrBytes("sprites_castle") }));
   emitBytes("STAMP", new TextEncoder().encode(hash + "\n"));
 }
 .jsend
