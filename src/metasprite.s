@@ -16,7 +16,7 @@
 ;     SetAnimatedStateFrame with STATE_<name>_<state>, and the object decides which metasprites that state shows.
 ;       states    - [{name, frames, animated, description}]. Animated states have 2 frames, the others 1
 ;
-;   "behaviors": [ {name, init, update, normal, run, draw, fixed_id}, ... ]
+;   "behaviors": [ {name, init, update, normal, run, draw, flags, fixed_id}, ... ]
 ;     The code an object runs. The init, run, movement and draw JumpEngine tables (indexed by id) and ObjectFlags
 ;     are generated from these. Any behavior works at any id (0-127).
 ;       init      - Routine run when the object spawns
@@ -27,6 +27,12 @@
 ;       run       - Routine run every frame that calls update through EnemyMovementSubs (RunLargePlatform).
 ;                   Not for normal enemies
 ;       draw      - Draw method name. Required for normal enemies and not allowed for the others
+;       flags     - Names of OBJFLAG_<NAME> bits to set in ObjectFlags. The engine tests these where vanilla compared
+;                   ids. low_stomp: no height check on stomps, and a stomp makes a shell instead of demoting.
+;                   walker: lands on blocks and turns around on bumps. demote: a shell, fireball or star turns it
+;                   into a koopa (and #1 of the id). fireproof: fireballs do not hurt it. squish: goomba (flattened
+;                   when stomped, 100 points, killed by a bumped block). fireball_pass: fireballs pass through it.
+;                   ledge_turn: turns around at ledges (red koopa)
 ;       fixed_id  - The only id the behavior works with, because other code checks for it
 ;
 ;   "objects": [ {id, name, aliases, behavior, states, palette, preview}, ... ]

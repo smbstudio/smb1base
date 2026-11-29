@@ -313,7 +313,7 @@ ExtendLB: sbc #$48                ;subtract 72 pixels regardless of enemy object
           sbc R2                  ;then subtract it from the page coordinate of the enemy object
           bmi ExScrnBd            ;if enemy object is on the screen, leave, do not erase enemy
           lda Enemy_State,x       ;if at this point, enemy is offscreen to the right, so check
-          cmp #HammerBro          ;if in state used by spiny's egg, do not erase
+          cmp #$05                ;if in state used by spiny's egg, do not erase
           beq ExScrnBd
           cpy #PiranhaPlant       ;if piranha plant, do not erase
           beq ExScrnBd
@@ -1101,9 +1101,10 @@ MoveDefeatedEnemy:
 ChkKillGoomba:
         cmp #$0e              ;check to see if enemy timer has reached
         bne NKGmba            ;a certain point, and branch to leave if not
-        lda Enemy_ID,x
-        cmp #Goomba           ;check for goomba object
-        bne NKGmba            ;branch if not found
+        ldy Enemy_ID,x
+        lda ObjectFlags,y     ;check for goomba object
+        and #OBJFLAG_SQUISH
+        beq NKGmba            ;branch if not found
         jmp EraseEnemyObject  ;otherwise, kill this goomba object
 NKGmba: rts ; TODO check this RTS can be removed                   ;leave!
 
@@ -1725,18 +1726,20 @@ FireballEnemyCDLoop:
     bne NoFToECol               ;if so, skip to next enemy slot
     lda Enemy_Flag,x            ;check to see if buffer flag is set
     beq NoFToECol               ;if not, skip to next enemy slot
-    lda Enemy_ID,x              ;check enemy identifier
-    cmp #$24
-    bcc GoombaDie               ;if < $24, branch to check further
-    cmp #$2b
-    bcc NoFToECol               ;if in range $24-$2a, skip to next enemy slot
-GoombaDie:
-  cmp #Goomba                 ;check for goomba identifier
-  bne NotGoomba               ;if not found, continue with code
+    ldy Enemy_ID,x              ;check enemy identifier
+    lda ObjectFlags,y
+    and #OBJFLAG_FIREBALL_PASS
+    bne NoFToECol               ;if a large platform, skip to next enemy slot
+    lda ObjectFlags,y
+    and #OBJFLAG_SQUISH         ;check for goomba identifier
+    beq NotGoomba               ;if not found, continue with code
     lda Enemy_State,x           ;otherwise check for defeated state
     cmp #$02                    ;if stomped or otherwise defeated,
     bcs NoFToECol               ;skip to next enemy slot
 NotGoomba:
+  pla                         ;get the fireball offset back into Y for the collision check
+  pha
+  tay
   lda EnemyOffscrBitsMasked,x ;if any masked offscreen bits set,
   bne NoFToECol               ;skip to next enemy slot
     txa
@@ -1847,8 +1850,8 @@ ProcFirebar:
           sta FirebarSpinState_High,x ;and store as new high byte of spinstate
 SusFbar:  lda FirebarSpinState_High,x ;get high byte of spinstate
           ldy Enemy_ID,x              ;check enemy identifier
-          cpy #$1f
-          bcc SetupGFB                ;if < $1f (long firebar), branch
+          cpy #LongFirebar_CW
+          bne SetupGFB                ;if not the long firebar, branch
           cmp #$08                    ;check high byte of spinstate
           beq SkpFSte                 ;if eight, branch to change
           cmp #$18
@@ -1876,8 +1879,8 @@ SetupGFB: sta Local_ef                     ;save high byte of spinning thing, mo
           jsr FirebarCollision        ;draw fireball part and do collision detection
           ldy #$05                    ;load value for short firebars by default
           lda Enemy_ID,x
-          cmp #$1f                    ;are we doing a long firebar?
-          bcc SetMFbar                ;no, branch then
+          cmp #LongFirebar_CW         ;are we doing a long firebar?
+          bne SetMFbar                ;no, branch then
           ldy #$0b                    ;otherwise load value for long firebars
 SetMFbar: sty Local_ed                     ;store maximum value for length of firebars
           lda #$00
@@ -2410,7 +2413,7 @@ LargePlatformCollision:
        lda Enemy_State,x            ;if d7 set in object state,
        bmi ExLPC                    ;branch to leave
        lda Enemy_ID,x
-       cmp #$24                     ;check enemy object identifier for
+       cmp #BalancePlatformObject   ;check enemy object identifier for
        bne ChkForPlayerC_LargeP     ;balance platform, branch if not found
        lda Enemy_State,x
        tax                          ;set state as enemy offset here

@@ -308,9 +308,9 @@ NearInjurePlayer:                   ;the beqs above land here with Z set, and In
        and #%00000111
        cmp #$02                     ;branch if enemy is in normal or falling state
        bcc ChkForPlayerInjury
-       lda Enemy_ID,x               ;branch to leave if goomba in defeated state
-       cmp #Goomba
-       beq ExPEC
+       lda ObjectFlags,y            ;branch to leave if goomba in defeated state
+       and #OBJFLAG_SQUISH
+       bne ExPEC
        lda #Sfx_EnemySmack          ;play smack enemy sound
        sta Square1SoundQueue
        lda Enemy_State,x            ;set d7 in enemy state, thus become moving shell
@@ -333,9 +333,10 @@ ChkForPlayerInjury:
           lda Player_Y_Speed     ;check player's vertical speed
           bmi ChkInj             ;perform procedure below if player moving upwards
           bne EnemyStomped       ;or not at all, and branch elsewhere if moving downwards
-ChkInj:   lda Enemy_ID,x         ;branch if enemy object < $07
-          cmp #Bloober
-          bcc ChkETmrs
+ChkInj:   ldy Enemy_ID,x         ;branch if stomped from any height (vanilla: id < $07)
+          lda ObjectFlags,y
+          and #OBJFLAG_LOW_STOMP
+          bne ChkETmrs
           lda Player_Y_Position  ;add 12 pixels to player's vertical position
           clc
           adc #$0c
@@ -435,9 +436,12 @@ EnemyStompedPts:
       rts
 
 ChkForDemoteKoopa:
-      cmp #$09                   ;branch elsewhere if enemy object < $09
-      bcc HandleStompedShellE
-      and #%00000001             ;demote koopa paratroopas to ordinary troopas
+      tay                        ;branch elsewhere if it becomes a shell (vanilla: id < $09)
+      lda ObjectFlags,y
+      and #OBJFLAG_LOW_STOMP
+      bne HandleStompedShellE
+      tya                        ;demote koopa paratroopas to ordinary troopas
+      and #%00000001             ;(vanilla demotes the swimming cheep-cheeps too)
       sta Enemy_ID,x
       ldy #$00                   ;return enemy to normal state
       sty Enemy_State,x
@@ -650,19 +654,10 @@ MoveEOfs:
       ldx ObjectOffset         ;then do it again using value from $08
 
 EnemyTurnAround:
-       lda Enemy_ID,x           ;check for specific enemies
-       cmp #PiranhaPlant
-       beq ExTA                 ;if piranha plant, leave
-       cmp #Lakitu
-       beq ExTA                 ;if lakitu, leave
-       cmp #HammerBro
-       beq ExTA                 ;if hammer bro, leave
-       cmp #Spiny
-       beq RXSpd                ;if spiny, turn it around
-       cmp #GreenParatroopaJump
-       beq RXSpd                ;if green paratroopa, turn it around
-       cmp #$07
-       bcs ExTA                 ;if any OTHER enemy object => $07, leave
+       ldy Enemy_ID,x           ;only walkers turn around (vanilla: id < $07, spiny
+       lda ObjectFlags,y        ;and the jumping green paratroopa)
+       and #OBJFLAG_WALKER
+       beq ExTA
 RXSpd: lda Enemy_X_Speed,x      ;load horizontal speed
        eor #$ff                 ;get two's compliment for horizontal speed
        tay
@@ -736,9 +731,9 @@ ChkForTopCollision:
       bmi PlatformSideCollisions   ;if player's vertical speed moving upwards, skip this
       lda R0                       ;get saved bounding box counter from earlier
       ldy Enemy_ID,x
-      cpy #$2b                     ;if either of the two small platform objects are found,
+      cpy #SmallLiftUpPlatformObject   ;if either of the two small platform objects are found,
       beq SetCollisionFlag         ;regardless of which one, branch to use bounding box counter
-      cpy #$2c                     ;as contents of collision flag
+      cpy #SmallLiftDownPlatformObject ;as contents of collision flag
       beq SetCollisionFlag
       txa                          ;otherwise use enemy object buffer offset
 
@@ -791,8 +786,6 @@ HandleEnemyFBallCol:
 
 ChkBuzzyBeetle:
       lda Enemy_ID,x
-      cmp #BuzzyBeetle           ;check for buzzy beetle
-      jeq ExHCF                  ;branch if found to leave (buzzy beetles fireproof)
       cmp #Bowser                ;check for bowser one more time (necessary if d7 of flag was clear)
       bne ChkOtherEnemies        ;if not found, branch to check other enemies
 
@@ -826,14 +819,11 @@ SetDBSte: sta Enemy_State,x          ;set defeated enemy state
           bne EnemySmackScore        ;unconditional branch to award points
 
 ChkOtherEnemies:
-      cmp #BulletBill_FrenzyVar
-      beq ExHCF                 ;branch to leave if bullet bill (frenzy variant) 
-      cmp #Podoboo       
-      beq ExHCF                 ;branch to leave if podoboo
-      tay
-      lda ObjectFlags,y
-      and #OBJFLAG_NORMAL
-      beq ExHCF                 ;branch to leave if not a normal enemy
+      tay                       ;branch to leave if not a normal enemy, or if fireproof
+      lda ObjectFlags,y         ;(buzzy beetle, bullet bill, podoboo)
+      and #OBJFLAG_NORMAL|OBJFLAG_FIREPROOF
+      cmp #OBJFLAG_NORMAL
+      jne ExHCF
 
 ShellOrBlockDefeat:
       lda Enemy_ID,x            ;check for piranha plant
@@ -842,21 +832,24 @@ ShellOrBlockDefeat:
       lda Enemy_Y_Position,x
       adc #$18                  ;add 24 pixels to enemy object's vertical position
       sta Enemy_Y_Position,x
+      jsr StunByValue           ;vanilla runs the demote check on this y position, not the id
+      jmp StnDone
 StnE: jsr ChkToStunEnemies      ;do yet another sub
+StnDone:
       lda Enemy_State,x
       and #%00011111            ;mask out 2 MSB of enemy object's state
       ora #%00100000            ;set d5 to defeat enemy and save as new state
       sta Enemy_State,x
-      lda #$02                  ;award 200 points by default
-      ldy Enemy_ID,x            ;check for hammer bro
-      cpy #HammerBro
-      bne GoombaPoints          ;branch if not found
-      lda #$06                  ;award 1000 points for hammer bro
-
-GoombaPoints:
-      cpy #Goomba               ;check for goomba
-      bne EnemySmackScore       ;branch if not found
+      ldy Enemy_ID,x            ;check for goomba
+      lda ObjectFlags,y
+      and #OBJFLAG_SQUISH
+      beq :+
       lda #$01                  ;award 100 points for goomba
+      bne EnemySmackScore
+:     lda #$02                  ;award 200 points by default
+      cpy #HammerBro            ;check for hammer bro
+      bne EnemySmackScore       ;branch if not found
+      lda #$06                  ;award 1000 points for hammer bro
 
 EnemySmackScore:
        jsr SetupFloateyNumber   ;update necessary score variables
@@ -1381,13 +1374,10 @@ DoIDCheckBGColl:
 HBChk: cpy #HammerBro           ;check for hammer bro
        bne CInvu                ;branch if not found
        jmp HammerBroBGColl      ;otherwise jump elsewhere
-CInvu: cpy #Spiny               ;if enemy object is spiny, branch
-       beq YesIn
-       cpy #PowerUpObject       ;if special power-up object, branch
-       beq YesIn
-       cpy #$07                 ;if enemy object =>$07, branch to leave
-       bcs ExEBGChk
-YesIn: jsr ChkUnderEnemy        ;if enemy object < $07, or = $12 or $2e, do this sub
+CInvu: lda ObjectFlags,y         ;branch to leave if not a walker
+       and #OBJFLAG_WALKER
+       beq ExEBG                ;(ExEBGChk is out of range, both are rts)
+       jsr ChkUnderEnemy        ;vanilla: id < $07, spiny or power-up
        bne HandleEToBGCollision ;if block underneath enemy, branch
 
 NoEToBGCollision:
@@ -1411,23 +1401,32 @@ HandleEToBGCollision:
       lsr
       tya                       ;ChkToStunEnemies wants the id in A
       bcc ChkToStunEnemies      ;if not a normal enemy, branch ahead
-      cmp #Goomba               ;if enemy object not goomba, branch ahead of this routine
-      bne GiveOEPoints
+      lda ObjectFlags,y         ;if enemy object not goomba, branch ahead of this routine
+      and #OBJFLAG_SQUISH
+      beq GiveOEPoints
       jsr KillEnemyAboveBlock   ;if enemy object IS goomba, do this sub
 
 GiveOEPoints:
       lda #$01                  ;award 100 points for hitting block beneath enemy
       jsr SetupFloateyNumber
+      jmp StunByValue           ;vanilla runs the demote check on Enemy_Rel_XPos left in A here, not the id
 
-ChkToStunEnemies:
-          cmp #$09                   ;perform many comparisons on enemy object identifier
-          bcc SetStun      
-          cmp #$11                   ;if the enemy object identifier is equal to the values
-          bcs SetStun                ;$09, $0e, $0f or $10, it will be modified, and not
-          cmp #$0a                   ;modified if not any of those values, note that piranha plant will
-          bcc Demote                 ;always fail this test because A will still have vertical
-          cmp #PiranhaPlant          ;coordinate from previous addition, also these comparisons
-          bcc SetStun                ;are only necessary if branching from $d7a1
+ChkToStunEnemies:                    ;A = enemy id
+          tay
+          lda ObjectFlags,y
+          and #OBJFLAG_DEMOTE
+          beq SetStun
+          tya
+          bne Demote                 ;id 0 would demote to itself anyway
+StunByValue:
+          cmp #$09                   ;the vanilla id range check, kept for the callers that pass
+          bcc SetStun                ;a position instead of the id: $09, $0e, $0f or $10 demote
+          cmp #$11
+          bcs SetStun
+          cmp #$0a
+          bcc Demote
+          cmp #$0d
+          bcc SetStun
 Demote:   and #%00000001             ;erase all but LSB, essentially turning enemy object
           sta Enemy_ID,x             ;into green or red koopa troopa to demote them
 SetStun:  lda Enemy_State,x          ;load enemy state
@@ -1501,10 +1500,11 @@ SetForStn: sta EnemyIntervalTimer,x  ;set timer here
 ExSteChk:  rts ; TODO check this RTS can be removed                       ;then leave
 
 ProcEnemyDirection:
-         lda Enemy_ID,x            ;check enemy identifier for goomba
-         cmp #Goomba               ;branch if found
-         beq LandEnemyInitState
-         cmp #Spiny                ;check for spiny
+         ldy Enemy_ID,x            ;check enemy identifier for goomba
+         lda ObjectFlags,y         ;branch if found
+         and #OBJFLAG_SQUISH
+         bne LandEnemyInitState
+         cpy #Spiny                ;check for spiny
          bne InvtD                 ;branch if not found
          lda #$01
          sta Enemy_MovingDir,x     ;send enemy moving to the right by default
@@ -1540,9 +1540,10 @@ NMovShellFallBit:
 ;--------------------------------
 
 ChkForRedKoopa:
-             lda Enemy_ID,x            ;check for red koopa troopa $03
-             cmp #RedKoopa
-             bne Chk2MSBSt             ;branch if not found
+             ldy Enemy_ID,x            ;check for red koopa troopa
+             lda ObjectFlags,y
+             and #OBJFLAG_LEDGE_TURN
+             beq Chk2MSBSt             ;branch if not found
              lda Enemy_State,x
              beq ChkForBump_HammerBroJ ;if enemy found and in normal state, branch
 Chk2MSBSt:   lda Enemy_State,x         ;save enemy state into Y
@@ -1597,7 +1598,7 @@ ChkForBump_HammerBroJ:
     sta Square1SoundQueue  ;sound will never be played if branching from ChkForRedKoopa
 NoBump:
   lda Enemy_ID,x         ;check for hammer bro
-  cmp #$05
+  cmp #HammerBro
   bne InvEnemyDir        ;branch if not found
     lda #$00
     sta R0                 ;initialize value here for bitmask  

@@ -934,6 +934,14 @@
             "type": "string",
             "description": "Name of a draw method. Required for normal enemies, not allowed for the others"
           },
+          "flags": {
+            "type": "array",
+            "uniqueItems": true,
+            "description": "OBJFLAG_<FLAG> bits set in ObjectFlags for objects with this behavior. See generateObjects in src/project_settings.js for what each one means",
+            "items": {
+              "enum": ["low_stomp", "walker", "demote", "fireproof", "squish", "fireball_pass", "ledge_turn"]
+            }
+          },
           "fixed_id": {
             "type": "integer",
             "description": "The only id that works, because the code checks for it"
