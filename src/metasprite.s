@@ -16,12 +16,18 @@
 ;     SetAnimatedStateFrame with STATE_<name>_<state>, and the object decides which metasprites that state shows.
 ;       states    - [{name, frames, animated, description}]. Animated states have 2 frames, the others 1
 ;
-;   "behaviors": [ {name, init, update, draw, fixed_id}, ... ]
-;     The code an object runs. The init, movement, run and draw JumpEngine tables are generated from these.
+;   "behaviors": [ {name, init, update, normal, run, draw, fixed_id}, ... ]
+;     The code an object runs. The init, run, movement and draw JumpEngine tables (indexed by id) and ObjectFlags
+;     are generated from these. Any behavior works at any id (0-127).
 ;       init      - Routine run when the object spawns
-;       update    - Ids below $15 (normal enemies): movement, run from RunNormalEnemies. Others: the run routine
+;       update    - Normal enemies and behaviors with run: movement code, called through EnemyMovementSubs.
+;                   Others: the routine run every frame
+;       normal    - true for normal enemies: RunNormalEnemies runs them (draw method, collisions, then update),
+;                   and they get OBJFLAG_NORMAL, which the engine checks in place of vanilla's "id below $15"
+;       run       - Routine run every frame that calls update through EnemyMovementSubs (RunLargePlatform).
+;                   Not for normal enemies
 ;       draw      - Draw method name. Required for normal enemies and not allowed for the others
-;       fixed_id  - The only id the behavior works with, because its code checks for it
+;       fixed_id  - The only id the behavior works with, because other code checks for it
 ;
 ;   "objects": [ {id, name, aliases, behavior, states, palette, preview}, ... ]
 ;     The game's object (enemy) ids. Each name and alias becomes an asm constant with the id (inc/constants.inc).
@@ -65,6 +71,7 @@
 ;   "force_palette" (0-3). force_palette uses that palette instead of the one the object is drawn with in game.
 ;
 ; Generated symbols: STATE_<draw method>_<state>, ObjectFrameStart, ObjectFrames, ObjectAnimMask, ObjectPalette,
+; ObjectFlags and OBJFLAG_<flag>,
 ; the object JumpEngine tables, METASPRITE_<name>, <object>_PALETTE, METASPRITES_COUNT, METASPRITE_<id>_BANK and the Metasprite*Table* tables.
 
 .segment "METASPRITE"

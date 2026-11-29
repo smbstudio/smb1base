@@ -27,13 +27,7 @@ ExitELCore:
 
 RunEnemyObjectsCore:
   ldx ObjectOffset  ;get offset for enemy object buffer
-  lda #$00          ;load value 0 for jump engine by default
-  ldy Enemy_ID,x
-  cpy #$15          ;if enemy object < $15, use default value
-  bcc JmpEO
-  tya               ;otherwise subtract $14 from the value and use
-  sbc #$14          ;as value for jump engine
-JmpEO:
+  lda Enemy_ID,x
   jsr JumpEngine
   ; Generated from the object behaviors in project_settings.json
 .jsbegin
@@ -264,7 +258,8 @@ SkipMove: jmp OffscreenBoundsCheck
 EnemyMovementSubs:
       lda Enemy_ID,x
       jsr JumpEngine
-  ; Generated from the object behaviors in project_settings.json (objects $00-$14 only)
+  ; Generated from the object behaviors in project_settings.json. The update routine of each behavior
+  ; with a run routine (RunNormalEnemies, RunLargePlatform)
 .jsbegin
 settingsTables.objectMovement(a);
 .jsend
@@ -2399,7 +2394,7 @@ RunLargePlatform:
         jsr LargePlatformCollision
         lda TimerControl             ;if master timer control set,
         bne SkipPT                   ;skip subroutine tree
-        jsr LargePlatformSubroutines
+        jsr EnemyMovementSubs        ;the platform's movement code
 SkipPT: jsr RelativeEnemyPosition
         jsr DrawLargePlatform
         jmp OffscreenBoundsCheck
@@ -2440,20 +2435,6 @@ ExLPC: ldx ObjectOffset             ;get enemy object buffer offset and leave
 
 
 ;--------------------------------
-
-LargePlatformSubroutines:
-      lda Enemy_ID,x  ;subtract $24 to get proper offset for jump table
-      sec
-      sbc #$24
-      jsr JumpEngine
-
-      .word BalancePlatform   ;table used by objects $24-$2a
-      .word YMovingPlatform
-      .word MoveLargeLiftPlat
-      .word MoveLargeLiftPlat
-      .word XMovingPlatform
-      .word DropPlatform
-      .word RightPlatform
 
 ;-------------------------------------------------------------------------------------
 ;$00 - used to hold collision flag, Y movement force + 5 or low byte of name table for rope
@@ -3031,18 +3012,19 @@ WarpZoneObject:
 
 ; Spawn an enemy
 CheckpointEnemyID:
-  lda Enemy_ID,x
-  cmp #$15                     ;check enemy object identifier for $15 or greater
-  bcs InitEnemyRoutines        ;and branch straight to the jump engine if found
-    tay                          ;save identifier in Y register for now
+  ldy Enemy_ID,x
+  lda ObjectFlags,y
+  and #OBJFLAG_NORMAL          ;if not a normal enemy, branch straight to the jump engine
+  beq InitEnemyRoutines
+    clc
     lda Enemy_Y_Position,x
     adc #$08                     ;add eight pixels to what will eventually be the
-    sta Enemy_Y_Position,x       ;enemy object's vertical coordinate ($00-$14 only)
+    sta Enemy_Y_Position,x       ;enemy object's vertical coordinate (normal enemies only)
     lda #$01
     sta EnemyOffscrBitsMasked,x  ;set offscreen masked bit
-    tya                          ;get identifier back and use as offset for jump engine
 
 InitEnemyRoutines:
+  tya                          ;get identifier back and use as offset for jump engine
   jsr JumpEngine
   ; Generated from the object behaviors in project_settings.json
 .jsbegin
@@ -3222,7 +3204,7 @@ FlameYMFAdderData:
 ExitFlameSpawner:
   rts
 InitBowserFlame:
-  lda FrenzyEnemyTimer        ;if timer not expired yet, branch to leave
+  jsr StartFrenzy             ;if timer not expired yet, branch to leave
   bne ExitFlameSpawner
   sta Enemy_Y_MoveForce,x     ;reset something here
   lda NoiseSoundQueue
@@ -3297,25 +3279,13 @@ FinishFlame:
 
 ;--------------------------------
 
-InitEnemyFrenzy:
+; Every frenzy init starts here: the enemy's own id goes in the frenzy buffer.
+; Returns FrenzyEnemyTimer in A (and the zero flag), which each of them checks next
+StartFrenzy:
   lda Enemy_ID,x        ;load enemy identifier
   sta EnemyFrenzyBuffer ;save in enemy frenzy buffer
-  sec
-  sbc #$12              ;subtract 12 and use as offset for jump engine
-  jsr JumpEngine
-
-;frenzy object jump table
-  .word LakituAndSpinyHandler
-  .word NoFrenzyCode
-  .word InitFlyingCheepCheep
-  .word InitBowserFlame
-  .word InitFireworks
-  .word BulletBillCheepCheep
-
-;--------------------------------
-
-NoFrenzyCode:
-      rts
+  lda FrenzyEnemyTimer
+  rts
 
 ;--------------------------------
 ;$01-$03 - used to hold pseudorandom difference adjusters
@@ -3326,7 +3296,7 @@ PRDiffAdjustData:
   .byte $13, $14, $15, $16
 
 LakituAndSpinyHandler:
-  lda FrenzyEnemyTimer    ;if timer here not expired, leave
+  jsr StartFrenzy         ;if timer here not expired, leave
   bne ExLSHand
   cpx #$05                ;if we are on the special use slot, leave
   bcs ExLSHand
@@ -3448,7 +3418,7 @@ FlyCCTimerData:
   .byte $10, $60, $20, $48
 
 InitFlyingCheepCheep:
-  lda FrenzyEnemyTimer       ;if timer here not expired yet, branch to leave
+  jsr StartFrenzy            ;if timer here not expired yet, branch to leave
   bne ChpChpEx
   jsr SmallBBox              ;jump to set bounding box size $09 and init other values
   lda PseudoRandomBitReg+1,x
@@ -3545,7 +3515,7 @@ SwimCC_IDData:
       .byte $0a, $0b
 
 BulletBillCheepCheep:
-  lda FrenzyEnemyTimer      ;if timer not expired yet, branch to leave
+  jsr StartFrenzy           ;if timer not expired yet, branch to leave
   bne ExF17
   lda AreaType              ;are we in a water-type level?
   bne DoBulletBills         ;if not, branch elsewhere
@@ -3641,16 +3611,26 @@ FirebarSpinSpdData:
 FirebarSpinDirData:
   .byte $00, $00, $10, $10, $00
 
+; Each firebar init picks its offset into the firebar data
+InitShortFirebarCW:
+  ldy #$00
+  beq InitFirebar
+InitShortFirebarCWFast:
+  ldy #$01
+  bne InitFirebar
+InitShortFirebarCCW:
+  ldy #$02
+  bne InitFirebar
+InitShortFirebarCCWFast:
+  ldy #$03
+  bne InitFirebar
 InitLongFirebar:
   jsr DuplicateEnemyObj       ;create enemy object for long firebar
+  ldy #$04
 
-InitShortFirebar:
+InitFirebar:
   lda #$00                    ;initialize low byte of spin state
   sta FirebarSpinState_Low,x
-  lda Enemy_ID,x              ;subtract $1b from enemy identifier
-  sec                         ;to get proper offset for firebar data
-  sbc #$1b
-  tay
   lda FirebarSpinSpdData,y    ;get spinning speed of firebar
   sta FirebarSpinSpeed,x
   lda FirebarSpinDirData,y    ;get spinning direction of firebar
@@ -3855,7 +3835,7 @@ FireworksYPosData:
   .byte $60, $40, $70, $40, $60, $30
 
 InitFireworks:
-  lda FrenzyEnemyTimer         ;if timer not expired yet, branch to leave
+  jsr StartFrenzy              ;if timer not expired yet, branch to leave
   bne ExitFWk
   lda #$20                     ;otherwise reset timer
   sta FrenzyEnemyTimer

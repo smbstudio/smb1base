@@ -257,7 +257,7 @@ PowerUpGfxTable:
 RunEngine:
   lda Enemy_ID,x
   jsr JumpEngine
-  ; Generated from the object behaviors in project_settings.json (objects $00-$14 only)
+  ; Generated from the object behaviors in project_settings.json (Noop for objects without a draw method)
 .jsbegin
 settingsTables.objectDraw(a);
 .jsend
@@ -515,6 +515,11 @@ Write:
     lda #MSPR_VERTICAL_FLIP
     sta EnemyVerticalFlip,x
     ldy #STATE_HAMMER_BRO_DEFEATED
+    lda Enemy_State,x        ;like vanilla, killed mid-throw (d3 set) keeps the first throwing frame
+    and #%00001000
+    beq :+
+      ldy #STATE_HAMMER_BRO_THROWING
+    :
     jmp SetStateFrame
 Alive:
   ldy #STATE_HAMMER_BRO_WALKING
