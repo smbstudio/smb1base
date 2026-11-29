@@ -35,43 +35,10 @@ RunEnemyObjectsCore:
   sbc #$14          ;as value for jump engine
 JmpEO:
   jsr JumpEngine
-  .word RunNormalEnemies  ;for objects $00-$14
-
-  .word RunBowserFlame    ;for objects $15-$1f
-  .word RunFireworks
-  .word NoRunCode
-  .word NoRunCode
-  .word NoRunCode
-  .word NoRunCode
-  .word RunFirebarObj
-  .word RunFirebarObj
-  .word RunFirebarObj
-  .word RunFirebarObj
-  .word RunFirebarObj
-
-  .word RunFirebarObj     ;for objects $20-$2f
-  .word RunFirebarObj
-  .word RunFirebarObj
-  .word NoRunCode
-  .word RunLargePlatform
-  .word RunLargePlatform
-  .word RunLargePlatform
-  .word RunLargePlatform
-  .word RunLargePlatform
-  .word RunLargePlatform
-  .word RunLargePlatform
-  .word RunSmallPlatform
-  .word RunSmallPlatform
-  .word RunBowser
-  .word PowerUpObjHandler
-  .word VineObjectHandler
-
-  .word NoRunCode         ;for objects $30-$35
-  .word RunStarFlagObj
-  .word JumpspringHandler
-  .word NoRunCode
-  .word WarpZoneObject
-  .word RunRetainerObj
+  ; Generated from the object behaviors in project_settings.json
+.jsbegin
+settingsTables.objectRun(a);
+.jsend
 
 ;-------------------------------------------------------------------------------------
 
@@ -278,7 +245,8 @@ Exit:
 ;--------------------------------
 
 RunNormalEnemies:
-          lda #$00                  ;init sprite attributes
+          ldy Enemy_ID,x            ;init sprite attributes with the object's palette
+          lda ObjectPalette,y
           sta Enemy_SprAttrib,x
           jsr GetEnemyOffscreenBits
           jsr RelativeEnemyPosition
@@ -296,34 +264,20 @@ SkipMove: jmp OffscreenBoundsCheck
 EnemyMovementSubs:
       lda Enemy_ID,x
       jsr JumpEngine
-
-      .word MoveNormalEnemy      ;only objects $00-$14 use this table
-      .word MoveNormalEnemy
-      .word MoveNormalEnemy
-      .word MoveNormalEnemy
-      .word MoveNormalEnemy
-      .word ProcHammerBro
-      .word MoveNormalEnemy
-      .word MoveBloober
-      .word MoveBulletBill
-      .word NoMoveCode
-      .word MoveSwimmingCheepCheep
-      .word MoveSwimmingCheepCheep
-      .word MovePodoboo
-      .word MovePiranhaPlant
-      .word MoveJumpingEnemy
-      .word ProcMoveRedPTroopa
-      .word MoveFlyGreenPTroopa
-      .word MoveLakitu
-      .word MoveNormalEnemy
-      .word NoMoveCode   ;dummy
-      .word MoveFlyingCheepCheep
+  ; Generated from the object behaviors in project_settings.json (objects $00-$14 only)
+.jsbegin
+settingsTables.objectMovement(a);
+.jsend
 
 ;--------------------------------
 
 NoMoveCode:
 NoRunCode:
       rts
+
+.jsbegin
+settingsTables.objectPalettes(a);
+.jsend
 
 ;-------------------------------------------------------------------------------------
 ;$00 - page location of extended left boundary
@@ -3090,66 +3044,10 @@ CheckpointEnemyID:
 
 InitEnemyRoutines:
   jsr JumpEngine
-
-;jump engine table for newly loaded enemy objects
-  .word InitNormalEnemy  ;for objects $00-$0f
-  .word InitNormalEnemy
-  .word InitNormalEnemy
-  .word InitRedKoopa
-  .word NoInitCode
-  .word InitHammerBro
-  .word InitGoomba
-  .word InitBloober
-  .word InitBulletBill
-  .word NoInitCode
-  .word InitCheepCheep
-  .word InitCheepCheep
-  .word InitPodoboo
-  .word InitPiranhaPlant
-  .word InitJumpGPTroopa
-  .word InitRedPTroopa
-
-  .word InitHorizFlySwimEnemy  ;for objects $10-$1f
-  .word InitLakitu
-  .word InitEnemyFrenzy
-  .word NoInitCode
-  .word InitEnemyFrenzy
-  .word InitEnemyFrenzy
-  .word InitEnemyFrenzy
-  .word InitEnemyFrenzy
-  .word EndFrenzy
-  .word NoInitCode
-  .word NoInitCode
-  .word InitShortFirebar
-  .word InitShortFirebar
-  .word InitShortFirebar
-  .word InitShortFirebar
-  .word InitLongFirebar
-
-  .word NoInitCode ;for objects $20-$2f
-  .word NoInitCode
-  .word NoInitCode
-  .word NoInitCode
-  .word InitBalPlatform
-  .word InitVertPlatform
-  .word LargeLiftUp
-  .word LargeLiftDown
-  .word InitHoriPlatform
-  .word InitDropPlatform
-  .word InitHoriPlatform
-  .word PlatLiftUp
-  .word PlatLiftDown
-  .word InitBowser
-  .word NoInitCode ; PwrUpJmp   ;possibly dummy value
-  .word Setup_Vine
-
-  .word NoInitCode ;for objects $30-$36
-  .word NoInitCode
-  .word NoInitCode
-  .word NoInitCode
-  .word NoInitCode
-  .word InitRetainerObj
-  .word EndOfEnemyInitCode
+  ; Generated from the object behaviors in project_settings.json
+.jsbegin
+settingsTables.objectInit(a);
+.jsend
 
 ;--------------------------------
 
