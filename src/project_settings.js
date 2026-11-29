@@ -239,8 +239,16 @@ function generateBuildOptions(a, build) {
 function generateObjects(a, settings) {
   // Vanilla init and run table sizes. Unused ids are padded up to these so that a stray id still lands on a stub.
   const INIT_COUNT = 0x37, RUN_COUNT = 0x36;
-  // ObjectFlags bits. Bit 0 has to stay normal: some checks lsr it into the carry
-  const FLAGS = { NORMAL: 1 };
+  // ObjectFlags bits, set by a behavior's "flags" (lower case names). Bit 0 has to stay normal: some checks lsr it
+  // into the carry. Each flag answers what vanilla asked with an id or id range compare:
+  //   low_stomp     - stomped with no height check, and a stomp makes a shell instead of demoting (vanilla id < 7 / < 9)
+  //   walker        - lands on blocks and turns around on bumps (vanilla id < 7, spiny, jumping paratroopa, power-up)
+  //   demote        - a shell, fireball or star turns it into a koopa (and #1 of the id); vanilla ids $0e-$10
+  //   fireproof     - fireballs hit it without hurting it (buzzy beetle, bullet bill, podoboo)
+  //   squish        - goomba: stomped flat, then harmless, 100 points, killed by a bumped block
+  //   fireball_pass - fireballs pass through it (vanilla ids $24-$2a, the large platforms)
+  //   ledge_turn    - red koopa: turns around at ledges
+  const FLAGS = { NORMAL: 1, LOW_STOMP: 2, WALKER: 4, DEMOTE: 8, FIREPROOF: 16, SQUISH: 32, FIREBALL_PASS: 64, LEDGE_TURN: 128 };
   for (const [name, bit] of Object.entries(FLAGS)) a.assign(`OBJFLAG_${name}`, bit);
   const CYCLES = [2, 4, 8, 16, 32, 64, 128, 256];
   const isName = v => typeof v === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v);
@@ -272,7 +280,7 @@ function generateObjects(a, settings) {
     draws.set(draw.name, draw);
   });
 
-  const behaviors = new Map();
+  const behaviors = new Map(), bits = new Map();
   list("behaviors", "behaviors").forEach((behavior, index) => {
     const fail = message => { throw new Error(`project_settings.json behavior ${index + 1} (${behavior?.name}): ${message}`); };
     if (!/^[a-z][a-z0-9_]*$/.test(behavior?.name ?? "")) fail("name must be a lower case identifier");
@@ -286,6 +294,13 @@ function generateObjects(a, settings) {
     if (!behavior.draw !== !behavior.normal) fail("normal enemies need a draw method, and only they can have one");
     if (behavior.draw !== undefined && !draws.has(behavior.draw)) fail(`unknown draw method ${JSON.stringify(behavior.draw)}`);
     if (behavior.fixed_id !== undefined && !Number.isInteger(behavior.fixed_id)) fail("fixed_id must be an integer");
+    const flags = behavior.flags ?? [];
+    if (!Array.isArray(flags)) fail("flags must be an array");
+    for (const flag of flags) {
+      if (flag === "normal" || flag !== String(flag).toLowerCase() || !Object.hasOwn(FLAGS, String(flag).toUpperCase())) fail(`unknown flag ${JSON.stringify(flag)}`);
+    }
+    if (new Set(flags).size !== flags.length) fail("duplicate flag");
+    bits.set(behavior.name, flags.reduce((sum, flag) => sum | FLAGS[flag.toUpperCase()], behavior.normal ? FLAGS.NORMAL : 0));
     behaviors.set(behavior.name, behavior);
   });
 
@@ -357,7 +372,7 @@ function generateObjects(a, settings) {
     draw: ids(0, count).map(o => label(routine(o, "draw", "Noop"))),
     // OR'd into the sprite attributes by RunNormalEnemies before drawing
     palettes: ids(0, count).map(o => o?.palette ?? 0),
-    flags: ids(0, Math.max(INIT_COUNT, count)).map(o => behaviorOf(o)?.normal ? FLAGS.NORMAL : 0),
+    flags: ids(0, Math.max(INIT_COUNT, count)).map(o => o ? bits.get(o.behavior) : 0),
     normal: ids(0, count).map(o => o && draws.get(behaviorOf(o).draw)),
   };
 }
