@@ -7,6 +7,7 @@ const CHR_FILES = [
 ];
 // Player CHR banks are consecutive 1KB pages of sprites_mario.chr
 const MARIO_BANKS = ["CHR_BIGMARIO", "CHR_MARIOACTION", "CHR_SMALLMARIO", "CHR_SMALLFIRE"];
+const MARIO_BANK_LABELS = ["Big", "Action", "Small", "Glitch"];   // same order
 
 let gfx;                 // functions shared with the LDtk generator
 let chr = {};
@@ -83,6 +84,16 @@ function drawTile(image, bytes, palette, x, y, flipH = false, flipV = false) {
   }
 }
 
+// The three visible colors of a sprite palette. Color 0 is transparent.
+function spritePaletteImage(index) {
+  const colors = currentColors().sprite_palettes[index].slice(1);
+  const image = new ImageData(colors.length * 16, 16);
+  for (let i = 0; i < image.width * image.height; i++) {
+    image.data.set([...nesColor(colors[(i % image.width) >> 4]), 255], i * 4);
+  }
+  return image;
+}
+
 function drawBgTile(image, tile, palette, x, y) {
   const t = hexValue(tile);
   const source = chr[t < 128 ? "bg_common" : "bg_" + currentArea().name];
@@ -98,16 +109,16 @@ function bgTileImage(tile, paletteIndex) {
 function metatileImage(m) {
   const image = blank(16, 16);
   const palette = currentColors().tile_palettes[m.palette];
-  for (const [quad, x, y] of [["tl", 0, 0], ["tr", 8, 0], ["bl", 0, 8], ["br", 8, 8]]) {
+  for (const [quad, x, y] of [["top_left", 0, 0], ["top_right", 8, 0], ["bottom_left", 0, 8], ["bottom_right", 8, 8]]) {
     drawBgTile(image, m[quad], palette, x, y);
   }
   return image;
 }
 
-// The 1KB of CHR mapped into a sprite window. chrSet is the "chr" of an object.
-function spritePage(vram, bank, chrSet) {
+// The CHR file and 1KB page within it mapped into a sprite window. chrSet is the "chr" of an object.
+function spriteSource(vram, bank, chrSet) {
   const castle = chrSet === "castle" || chrSet === "castle_end";
-  const [file, page] = [
+  return [
     // The player uses small mario at boot, which is also right for objects sharing the window
     ["sprites_mario", MARIO_BANKS.includes(bank) ? MARIO_BANKS.indexOf(bank) : 2],
     ["sprites_misc", 0],
@@ -118,6 +129,10 @@ function spritePage(vram, bank, chrSet) {
     ["sprites_castle", 0],
     ["sprites_castle", 1],
   ][vram];
+}
+
+function spritePage(vram, bank, chrSet) {
+  const [file, page] = spriteSource(vram, bank, chrSet);
   return chr[file].subarray(page * 0x400, (page + 1) * 0x400);
 }
 
@@ -132,12 +147,14 @@ function drawSprite(image, page, sprite, x, y) {
 
 const metaspriteName = m => m.frame === undefined ? m.object : `${m.object}_${m.frame}`;
 
-// Which CHR set draws a metasprite is only recorded on the objects using it (or others of its group)
+// The CHR sheet is set on objects, so a metasprite takes it from those using it (or others of its group)
 function chrSetOf(entry) {
   const group = data.metasprites.filter(m => m.object === entry.object).map(metaspriteName);
-  const using = names => data.objects.find(o => o.chr && o.frames.some(f => names.includes(f)));
+  const using = names => data.objects.find(o => o.frames.some(f => names.includes(f)));
   return (using([metaspriteName(entry)]) ?? using(group))?.chr;
 }
+
+const bankOf = entry => entry.bank ?? data.object_defaults[entry.object]?.bank;
 
 // object is the entry of "objects" to draw it as, if any
 function metaspriteImage(name, object) {
@@ -146,11 +163,11 @@ function metaspriteImage(name, object) {
     const original = entry.duplicate;
     entry = data.metasprites.find(m => metaspriteName(m) === original);
   }
-  if (!entry || (!entry.tiles && !entry.sprites)) return blank(16, 16);
+  if (!entry || !entry.sprites) return blank(16, 16);
   const sprites = gfx.sprites(data, { frames: [name], palette: object?.palette });
   const left = Math.min(...sprites.map(s => s.x)), top = Math.min(...sprites.map(s => s.y));
   const image = blank(Math.max(...sprites.map(s => s.x)) + 8 - left, Math.max(...sprites.map(s => s.y)) + 16 - top);
-  const bank = entry.bank ?? data.object_defaults[entry.object]?.bank;
+  const bank = bankOf(entry);
   const chrSet = object ? object.chr : chrSetOf(entry);
   for (const s of sprites) drawSprite(image, spritePage(s.vram, bank, chrSet), s, s.x - left, s.y - top);
   return image;
@@ -161,7 +178,7 @@ function spriteTileImage(entry, spec) {
   const defaults = data.object_defaults[entry.object] ?? {};
   const get = field => spec[field] ?? entry[field] ?? defaults[field] ?? 0;
   const image = blank(8, 16);
-  drawSprite(image, spritePage(get("vram"), entry.bank ?? defaults.bank, chrSetOf(entry)), {
+  drawSprite(image, spritePage(get("vram"), bankOf(entry), chrSetOf(entry)), {
     tile: hexValue(spec.tile),
     attr: (spec.flip_h ? gfx.flipH : 0) | (spec.flip_v ? gfx.flipV : 0),
     palette: spec.force_palette ?? get("palette"),

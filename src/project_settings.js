@@ -252,6 +252,7 @@ function generateObjects(a, settings) {
       names.add(name);
       a.assign(name, object.id);
     }
+    if (!["enemies", "castle", "castle_end"].includes(object.chr)) fail("chr must be enemies, castle or castle_end");
     // The frames are checked against the metasprites below
     if (!Array.isArray(object.frames)) fail("frames must be an array of metasprite names");
   });
@@ -285,10 +286,10 @@ function generateMetatiles(a, settings) {
   if (!Array.isArray(entries)) throw new Error("project_settings.json \"metatiles\" must be an array of entries");
 
   const tileLabels = {
-    tl: "MTileTopLeft",
-    bl: "MTileBotLeft",
-    tr: "MTileTopRight",
-    br: "MTileBotRight",
+    top_left: "MTileTopLeft",
+    bottom_left: "MTileBotLeft",
+    top_right: "MTileTopRight",
+    bottom_right: "MTileBotRight",
   };
   const tileTables = Object.fromEntries(Object.keys(tileLabels).map(key => [key, Array(256).fill(0)]));
   const attributes = Array(256).fill(0);
@@ -379,7 +380,7 @@ function generateMetasprites(a, settings, options, enabled) {
   if (!Array.isArray(entries)) throw new Error("project_settings.json \"metasprites\" must be an array of entries");
 
   const DEFAULT_FIELDS = ["vram", "bank", "palette", "x_offset", "y_offset", "no_mirror"];
-  const ENTRY_FIELDS = new Set(["object", "frame", "if", "tiles", "sprites", "duplicate", ...DEFAULT_FIELDS]);
+  const ENTRY_FIELDS = new Set(["object", "frame", "if", "sprites", "duplicate", ...DEFAULT_FIELDS]);
   const hexByte = s => typeof s === "string" && /^\$[0-9A-F]{1,2}$/i.test(s) ? parseInt(s.slice(1), 16) : undefined;
   const isEnabled = name => {
     if (!Object.hasOwn(enabled, name)) throw new Error(`project_settings.json: "${name}" is not an on/off build setting`);
@@ -388,7 +389,6 @@ function generateMetasprites(a, settings, options, enabled) {
 
   const byName = new Map();
   const out = [];   // {name, left, right, bank} per ID
-  const boxData = [];
   const spriteData = [];
   const printIds = options.PRINT_METASPRITE_IDS;
 
@@ -411,7 +411,7 @@ function generateMetasprites(a, settings, options, enabled) {
     }
     const name = entry.frame === undefined ? entry.object : `${entry.object}_${entry.frame}`;
     if (byName.has(name)) fail("duplicate name");
-    const kinds = ["tiles", "sprites", "duplicate"].filter(k => entry[k] !== undefined);
+    const kinds = ["sprites", "duplicate"].filter(k => entry[k] !== undefined);
     if (kinds.length > 1) fail(`only one of ${kinds.join(", ")} may be set`);
 
     const defaults = defaultsByObject[entry.object] ?? {};
@@ -426,9 +426,7 @@ function generateMetasprites(a, settings, options, enabled) {
       return v;
     };
     // The vram window's tile offset is only known in src/metasprite_engine.s, so it is added when emitting
-    const tileOf = (t, vram) => {
-      const spec = typeof t === "string" ? { tile: t } : t;
-      if (spec === null || typeof spec !== "object") fail("tile must be a \"$XX\" string or an object");
+    const tileOf = (spec, vram) => {
       const tile = hexByte(spec.tile);
       if (tile === undefined || tile > 0x3f) fail(`tile ${JSON.stringify(spec.tile)} must be a hex string from "$00" to "$3F"`);
       let attr = (spec.flip_h ? SPR_FLIP_H : 0) | (spec.flip_v ? SPR_FLIP_V : 0);
@@ -439,6 +437,21 @@ function generateMetasprites(a, settings, options, enabled) {
         attr |= SPR_NO_PALETTE | spec.force_palette;
       }
       return { tile, vram, attr };
+    };
+
+    // The left facing copy mirrors the 16 pixel wide object. The in game vertical flip swaps tiles by their index,
+    // so each row (consecutive sprites with the same y) stays ordered left to right, as in a box layout.
+    // Rows with overlapping sprites keep their order since it decides which one is drawn on top.
+    const mirrorSprites = sprites => {
+      const rows = [];
+      for (const s of sprites) {
+        if (rows.at(-1)?.[0].y !== s.y) rows.push([]);
+        rows.at(-1).push({ ...s, x: 8 - s.x, attr: s.attr ^ SPR_FLIP_H });
+      }
+      return rows.flatMap(row => {
+        const overlaps = row.some((a, i) => row.slice(i + 1).some(b => Math.abs(a.x - b.x) < 8));
+        return overlaps ? row : row.sort((a, b) => a.x - b.x);
+      });
     };
 
     const slot = { name, left: null, right: null, bank: 0xff };
@@ -456,53 +469,21 @@ function generateMetasprites(a, settings, options, enabled) {
       if (typeof bank !== "string" && !Number.isInteger(bank)) fail("bank must be a symbol name or an integer");
       slot.bank = bank;
 
-      if (kinds[0] === "tiles") {
-        if (!Array.isArray(entry.tiles) || entry.tiles.length < 1 || entry.tiles.length > 4) fail("tiles must have 1-4 tiles");
-        const tiles = entry.tiles.map(t => tileOf(t, vram));
-        const x = [xOffset, 8 + xOffset];
-        const y = [8 + yOffset, 24 + yOffset];
-        const pos = [[y[0], x[0]], [y[0], x[1]], [y[1], x[0]], [y[1], x[1]]];
-        const build = mirror => {
-          const sprites = tiles.map((t, i) => ({ ...t, attr: palette | t.attr, pos: pos[i] }));
-          if (mirror) {
-            // Swap each row's columns. A lone bottom tile moves to the bottom right. A single tile is left as is.
-            const flip = s => { s.attr ^= SPR_FLIP_H; };
-            // Everything but the position
-            const swap = (l, r) => {
-              [l.tile, r.tile, l.vram, r.vram, l.attr, r.attr] = [r.tile, l.tile, r.vram, l.vram, r.attr, l.attr];
-            };
-            if (sprites.length >= 2) {
-              swap(sprites[0], sprites[1]);
-              flip(sprites[0]); flip(sprites[1]);
-            }
-            if (sprites.length === 3) {
-              sprites[2].pos = pos[3];
-              flip(sprites[2]);
-            } else if (sprites.length === 4) {
-              swap(sprites[2], sprites[3]);
-              flip(sprites[2]); flip(sprites[3]);
-            }
-          }
-          return sprites.map(s => ({ ...s, y: s.pos[0] & 0xff, x: s.pos[1] & 0xff }));
-        };
-        slot.right = `MetaspriteData_${name}_RIGHT`;
-        slot.left = get("no_mirror", false) ? slot.right : `MetaspriteData_${name}_LEFT`;
-        if (slot.left !== slot.right) boxData.push([slot.left, build(true)]);
-        boxData.push([slot.right, build(false)]);
-      } else {
-        if (!Array.isArray(entry.sprites) || entry.sprites.length < 1 || entry.sprites.length > 64) {
-          fail("sprites must have 1-64 sprites");
-        }
-        const sprites = [];
-        for (const s of entry.sprites) {
-          if (s === null || typeof s !== "object") fail("each sprite must be an object");
-          if (!Number.isInteger(s.x) || !Number.isInteger(s.y)) fail("each sprite needs integer x and y");
-          const t = tileOf(s, s.vram === undefined ? vram : vramOf(s.vram));
-          sprites.push({ ...t, attr: palette | t.attr, y: (s.y + yOffset) & 0xff, x: (s.x + xOffset) & 0xff });
-        }
-        slot.left = slot.right = `MetaspriteData_${name}`;
-        spriteData.push([slot.left, sprites]);
+      if (!Array.isArray(entry.sprites) || entry.sprites.length < 1 || entry.sprites.length > 64) {
+        fail("sprites must have 1-64 sprites");
       }
+      const sprites = entry.sprites.map(s => {
+        if (s === null || typeof s !== "object") fail("each sprite must be an object");
+        if (!Number.isInteger(s.x) || !Number.isInteger(s.y)) fail("each sprite needs integer x and y");
+        const t = tileOf(s, s.vram === undefined ? vram : vramOf(s.vram));
+        return { ...t, attr: palette | t.attr, x: s.x, y: s.y };
+      });
+      // Offsets apply after mirroring, so both directions are shifted the same way
+      const place = list => list.map(s => ({ ...s, y: (s.y + yOffset) & 0xff, x: (s.x + xOffset) & 0xff }));
+      slot.right = `MetaspriteData_${name}_RIGHT`;
+      slot.left = get("no_mirror", false) ? slot.right : `MetaspriteData_${name}_LEFT`;
+      if (slot.left !== slot.right) spriteData.push([slot.left, place(mirrorSprites(sprites))]);
+      spriteData.push([slot.right, place(sprites)]);
     }
 
     const id = out.length;
@@ -524,7 +505,7 @@ function generateMetasprites(a, settings, options, enabled) {
     }
   }
 
-  return { slots: out, data: [...boxData, ...spriteData] };
+  return { slots: out, data: spriteData };
 }
 
 // Emits into the current segment and the fixed bank
@@ -551,7 +532,7 @@ function emitMetasprites(a, defines, { slots: out, data }) {
   out.forEach((slot, id) => a.assign(`METASPRITE_${id}_BANK`,
     typeof slot.bank === "string" ? symbol(slot.bank) : slot.bank));
 
-  // Box data first, then free placed sprites, then the pointer tables
+  // Sprite data, then the pointer tables
   for (const [label, sprites] of data) {
     a.label(label);
     a.byte([sprites.length * 4, ...sprites.flatMap(s => [s.tile | symbol(`SPRITE_BANK_${s.vram}`), s.attr, s.y, s.x])]);

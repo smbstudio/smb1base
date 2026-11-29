@@ -75,9 +75,6 @@ function check() {
 function suggestions(format) {
   const unique = list => [...new Set(list.filter(x => typeof x === "string"))].sort();
   const sources = {
-    "metasprite-ref": () => data.metasprites.map(m => m.frame === undefined ? m.object : `${m.object}_${m.frame}`),
-    "chr-bank": () => [...data.metasprites, ...Object.values(data.object_defaults)].map(m => m.bank),
-    "object-chr": () => data.objects.map(o => o.chr),
     "object-default-ref": () => [...Object.keys(data.object_defaults), ...data.metasprites.map(m => m.object)],
   };
   return sources[format] && unique(sources[format]());
@@ -93,18 +90,185 @@ function colorButton(value, onclick) {
 
 function pickColor(anchor, value, set) {
   $("picker")?.remove();
-  const picker = el("div", { id: "picker" });
+  const colors = el("div", { className: "colors" });
   for (let i = 0; i < 64; i++) {
     const color = "$" + i.toString(16).toUpperCase().padStart(2, "0");
     const choice = colorButton(color, () => { picker.remove(); set(color); });
     if (color === value.toUpperCase()) choice.classList.add("current");
     if (i === 0x0d) choice.title = "$0D is unsafe on some TVs";
-    picker.append(choice);
+    colors.append(choice);
   }
-  document.body.append(picker);
-  const at = anchor.getBoundingClientRect();
-  picker.style.left = Math.max(8, Math.min(at.left, innerWidth - picker.offsetWidth - 8)) + "px";
-  picker.style.top = Math.max(8, Math.min(at.bottom + 4, innerHeight - picker.offsetHeight - 8)) + "px";
+  showPicker(anchor, colors);
+}
+
+const SPRITE_VRAM_MMC5_ONLY = [4, 6, 7];
+
+// The windows that can be chosen. current stays listed even if the mapper can't use it.
+const vramSlots = current => [0, 1, 2, 3, 4, 5, 6, 7].filter(v => v === current ||
+  data.build.general.mapper === "mmc5" || !SPRITE_VRAM_MMC5_ONLY.includes(v));
+
+// The part of the CHR files found in a sprite window
+function pageName(vram, bank, chrSet) {
+  const [file, page] = spriteSource(vram, bank, chrSet);
+  const hex = n => "$" + n.toString(16).toUpperCase().padStart(3, "0");
+  return `${file}.chr ${hex(page * 0x400)}-${hex(page * 0x400 + 0x3ff)}`;
+}
+
+// One dropdown for the "vram" and "bank" of a metasprite or of an object's defaults
+function vramSelect(value) {
+  const object = value.object ?? Object.keys(data.object_defaults).find(k => data.object_defaults[k] === value);
+  const base = value.object === undefined ? {} : data.object_defaults[object] ?? {};
+  const unset = value.vram === undefined && value.bank === undefined;
+  const vram = value.vram ?? base.vram ?? 0;
+  const bank = value.bank ?? base.bank;
+  const chrSet = chrSetOf({ ...value, object });
+  const choice = (v, b) => ({ vram: v, bank: b,
+    label: `vram ${v}: ${v === 0 && b === undefined ? "current player bank" : (v === 0 ? (MARIO_BANK_LABELS[MARIO_BANKS.indexOf(b)] ?? b) + ", " : "") + pageName(v, b, chrSet)}` });
+  const choices = vramSlots(vram).flatMap(v => v ? [choice(v)] : [
+    // Player objects always load a bank, others draw with whichever one is loaded
+    ...(data.object_defaults[object]?.bank === undefined ? [choice(0)] : []),
+    ...MARIO_BANKS.map(b => choice(0, b)),
+  ]);
+  // The bank only matters for the player in window 0
+  const matches = c => c.vram === vram && (vram !== 0 || c.bank === bank);
+  if (!choices.some(matches)) choices.push(choice(vram, bank));
+  const fallback = value.object === undefined ? "Not set"
+    : `Object default (${choice(base.vram ?? 0, base.bank).label})`;
+  const select = el("select", { onchange: () => {
+    const picked = choices[select.selectedIndex - 1];
+    // Leave out what the object defaults already provide. Kept keys stay where they are in the file.
+    const put = (key, wanted) => { if (wanted === undefined) delete value[key]; else value[key] = wanted; };
+    put("vram", picked && (value.object === undefined || picked.vram !== (base.vram ?? 0)) ? picked.vram : undefined);
+    put("bank", picked && picked.bank !== base.bank ? picked.bank : undefined);
+    check(); draw();
+  } }, el("option", { textContent: fallback }), ...choices.map(c => el("option", { textContent: c.label })));
+  select.selectedIndex = unset ? 0 : choices.findIndex(matches) + 1;
+  return select;
+}
+
+// Chooses the tile of a sprite from the CHR. Picking from another file moves the sprite to its VRAM window.
+function pickTile(anchor, entry, sprite) {
+  $("picker")?.remove();
+  const defaultVram = data.object_defaults[entry.object]?.vram ?? 0;
+  const vramOf = () => sprite.vram ?? entry.vram ?? defaultVram;
+  const label = vram => `${pageName(vram, bankOf(entry), chrSetOf(entry))} (vram ${vram})`;
+  const grid = el("div", { className: "tiles-grid" });
+  const select = el("select", {}, ...vramSlots(vramOf()).map(v => el("option", { value: v, textContent: label(v) })));
+  select.value = vramOf();
+  // 8x16 sprites, so only the even tiles can be chosen
+  const fill = () => {
+    const vram = Number(select.value);
+    grid.replaceChildren(...Array.from({ length: 32 }, (_, i) => {
+      const tile = "$" + (i * 2).toString(16).toUpperCase().padStart(2, "0");
+      const choice = button("", () => {
+        $("picker").remove();
+        sprite.tile = tile;
+        // Leave the window out when the metasprite already provides it
+        if (vram === (entry.vram ?? defaultVram)) delete sprite.vram; else sprite.vram = vram;
+        check(); draw();
+      }, { className: "tile-choice", title: tile });
+      choice.append(preview(3, () => spriteTileImage(entry, { tile, vram, force_palette: sprite.force_palette })));
+      if (vram === vramOf() && parseInt(sprite.tile.slice(1), 16) >> 1 === i) choice.classList.add("current");
+      return choice;
+    }));
+  };
+  select.onchange = fill;
+  fill();
+  showPicker(anchor, select, grid);
+}
+
+// A field showing its tile, which opens a picker
+function tileButton(value, render, pick, hint = "Choose tile") {
+  const node = button("", e => { e.stopPropagation(); pick(node); }, { className: "item", title: hint });
+  node.append(preview(2, render), " " + value);
+  return node;
+}
+
+// Chooses a background tile. $00-$7F are always loaded, $80-$FF come from the previewed area.
+function pickBgTile(anchor, metatile, key) {
+  $("picker")?.remove();
+  const current = hexValue(metatile[key]);
+  const grid = el("div", { className: "tiles-grid bg" });
+  const select = el("select", {}, ...["common", currentArea().name].map((name, i) =>
+    el("option", { value: i * 128, textContent: `bg_${name}.chr (${i ? "$80-$FF" : "$00-$7F"})` })));
+  select.value = current & 128;
+  const fill = () => {
+    grid.replaceChildren(...Array.from({ length: 128 }, (_, i) => {
+      const t = Number(select.value) + i;
+      const tile = "$" + t.toString(16).toUpperCase().padStart(2, "0");
+      const choice = button("", () => {
+        $("picker").remove();
+        metatile[key] = tile;
+        check(); draw();
+      }, { className: "tile-choice", title: tile });
+      choice.append(preview(3, () => bgTileImage(tile, metatile.palette)));
+      if (t === current) choice.classList.add("current");
+      return choice;
+    }));
+  };
+  select.onchange = fill;
+  fill();
+  showPicker(anchor, select, grid);
+}
+
+// Chooses a metasprite by its picture, drawn as object would show it
+function pickMetasprite(anchor, current, entries, object, pick) {
+  $("picker")?.remove();
+  const grid = el("div", { className: "sprites-grid" });
+  const choices = entries.filter(m => m.sprites || m.duplicate).map(m => {
+    const name = metaspriteName(m);
+    const choice = button("", () => { $("picker").remove(); pick(name); }, { className: "sprite-choice", title: name });
+    choice.append(preview(2, () => metaspriteImage(name, object)), el("span", { textContent: name }));
+    if (name === current) choice.classList.add("current");
+    return choice;
+  });
+  const filter = el("input", { type: "search", className: "filter", placeholder: "Filter by name" });
+  filter.oninput = () => {
+    for (const c of choices) c.hidden = !c.title.toLowerCase().includes(filter.value.toLowerCase());
+  };
+  grid.append(...choices);
+  showPicker(anchor, filter, grid);
+  grid.querySelector(".current")?.scrollIntoView({ block: "nearest" });
+  filter.focus({ preventScroll: true });
+}
+
+// A dropdown of the sprite palettes, in the colors of the previewed area and override
+function paletteSelect(value, set) {
+  const swatches = i => preview(1, () => spritePaletteImage(i));
+  const node = button("", e => {
+    e.stopPropagation();
+    $("picker")?.remove();
+    showPicker(node, el("div", { className: "palette-list" }, ...[0, 1, 2, 3].map(i => {
+      const choice = button("", () => { $("picker").remove(); set(i); }, { title: `Palette ${i}` });
+      choice.append(swatches(i));
+      if (i === value) choice.classList.add("current");
+      return choice;
+    })));
+  }, { className: "palette-select", title: `Palette ${value}` });
+  node.append(swatches(value), " \u25BE");
+  return node;
+}
+
+// A popup next to anchor, closed by clicking elsewhere. It lives inside the scrolling content, so it
+// follows the anchor and is clipped along with it.
+function showPicker(anchor, ...children) {
+  const picker = el("div", { id: "picker" }, ...children);
+  const main = $("content");
+  main.append(picker);
+  const at = anchor.getBoundingClientRect(), view = main.getBoundingClientRect();
+  const height = picker.offsetHeight + 4;
+  const above = at.bottom + height > view.bottom && at.top - height >= view.top;
+  const left = Math.max(8, Math.min(at.left - view.left, main.clientWidth - picker.offsetWidth - 8));
+  picker.style.left = left + main.scrollLeft + "px";
+  picker.style.top = (above ? at.top - height : at.bottom + 4) - view.top + main.scrollTop + "px";
+}
+
+// A new sprite goes in the first free cell of a box two sprites wide, in the order the vertical flip expects
+function newSprite(sprites) {
+  for (let i = 0; ; i++) {
+    const x = (i % 2) * 8, y = 8 + (i >> 1) * 16;
+    if (!sprites.some(s => s.x === x && s.y === y)) return { tile: "$00", x, y };
+  }
 }
 
 // Editor for parent[key]
@@ -114,18 +278,30 @@ function field(rawSchema, parent, key) {
   const set = v => { parent[key] = v; check(); };
   const setAndRedraw = v => { set(v); draw(); };
 
+  if (s.format === "sprite-tile") {
+    const entry = spriteContext;
+    return tileButton(value, () => spriteTileImage(entry, parent), anchor => pickTile(anchor, entry, parent));
+  }
+  if (s.format === "bg-tile") {
+    return tileButton(value, () => bgTileImage(parent[key], parent.palette), anchor => pickBgTile(anchor, parent, key));
+  }
+  if (s.format === "metasprite-ref") {
+    const entry = spriteContext;
+    const object = currentTab === "objects" ? data.objects.find(o => o.frames === parent) : undefined;
+    // A duplicate can only reuse a metasprite earlier in the list
+    const choices = () => key === "duplicate" ? data.metasprites.slice(0, data.metasprites.indexOf(entry)) : data.metasprites;
+    return tileButton(value || "Choose", () => metaspriteImage(parent[key], object),
+      anchor => pickMetasprite(anchor, parent[key], choices(), object, name => setAndRedraw(name)), "Choose metasprite");
+  }
+  // Only metasprites: other tabs' palettes are for backgrounds or objects
+  if (currentTab === "metasprites" && (key === "palette" || key === "force_palette")) {
+    return paletteSelect(value, setAndRedraw);
+  }
   if (s.anyOf) {
     const match = s.anyOf.find(v => !validate(value, v, schema).length)
       ?? s.anyOf.find(v => resolve(v, schema).type === (typeof value === "object" ? "object" : "string"))
       ?? s.anyOf[0];
-    const editor = field(match, parent, key);
-    // A sprite tile is either "$XX" or an object with attributes
-    if (!s.anyOf.some(v => v.properties?.tile)) return editor;
-    if (typeof value === "string") {
-      return el("span", { className: "item" }, editor,
-        button("...", () => { const v = { tile: value }; open.add(v); setAndRedraw(v); }, { className: "small", title: "Add flip or palette options" }));
-    }
-    return el("div", {}, editor, button("Remove options", () => setAndRedraw(value.tile), { className: "small" }));
+    return field(match, parent, key);
   }
   if (s.type === "object") return objectEditor(s, value);
   if (s.type === "array") return arrayEditor(s, parent, key);
@@ -150,7 +326,7 @@ function field(rawSchema, parent, key) {
   const mark = () => input.classList.toggle("invalid", validate(parent[key], s, schema).length > 0);
   input.oninput = () => { set(number && input.value !== "" ? Number(input.value) : input.value); mark(); };
   mark();
-  const picture = fieldPreview(s.format, parent, key);
+  const picture = s.format === "metatile-ref" ? metatilePreview(parent, key) : null;
   const result = picture ? el("span", { className: "item" }, picture, input) : input;
   const list = suggestions(s.format);
   if (!list) return result;
@@ -162,21 +338,10 @@ function field(rawSchema, parent, key) {
   return result;
 }
 
-// The picture shown next to a field that names some graphics
-function fieldPreview(format, parent, key) {
+// The picture shown next to a metatile id
+function metatilePreview(parent, key) {
   const metatile = () => data.metatiles.find(m => m.id === parent[key]);
-  if (format === "bg-tile") return preview(3, () => bgTileImage(parent[key], parent.palette));
-  if (format === "metatile-ref") return preview(2, () => metatile() && metatileImage(metatile()));
-  if (format === "metasprite-ref") {
-    const object = currentTab === "objects" ? data.objects.find(o => o.frames === parent) : undefined;
-    return preview(2, () => metaspriteImage(parent[key], object));
-  }
-  if (format === "sprite-tile") {
-    const entry = spriteContext;
-    // A plain "$XX" in a tile list has no attributes of its own
-    return preview(2, () => spriteTileImage(entry, Array.isArray(parent) ? { tile: parent[key] } : parent));
-  }
-  return null;
+  return preview(2, () => metatile() && metatileImage(metatile()));
 }
 
 // The picture that identifies a list entry
@@ -218,7 +383,12 @@ function objectEditor(s, value) {
   }
 
   const missing = [];
+  // Metasprites and their defaults choose the window and bank together
+  const paired = "vram" in s.properties && "bank" in s.properties;
+  if (paired) box.append(row("vram", { description: "Sprite VRAM window, and the CHR bank of the player in window 0" },
+    vramSelect(value), null, "VRAM / bank"));
   for (const [key, childSchema] of Object.entries(s.properties)) {
+    if (paired && (key === "vram" || key === "bank")) continue;
     const child = resolve(childSchema, schema);
     if (!Object.hasOwn(value, key)) { missing.push([key, child]); continue; }
     const optional = !s.required?.includes(key);
@@ -229,7 +399,7 @@ function objectEditor(s, value) {
   if (missing.length) {
     box.append(row("add field", {}, el("div", { className: "inline" }, ...missing.map(([key, child]) =>
       button("+ " + (child.title ?? title(key)), () => {
-        value[key] = makeDefault(child, schema);
+        value[key] = key === "sprites" ? [newSprite([])] : makeDefault(child, schema);
         check(); draw();
       }, { className: "small", title: child.description ?? "" })))));
   }
@@ -257,10 +427,10 @@ function arrayEditor(s, parent, key) {
   const fixed = s.minItems !== undefined && s.minItems === s.maxItems;
   const redraw = () => { check(); draw(); };
   const add = () => {
-    const value = makeDefault(items, schema);
+    const value = key === "sprites" ? newSprite(list) : makeDefault(items, schema);
     if (items.properties?.id) value.id = Math.max(-1, ...list.map(v => v.id)) + 1;
     // The palette of a metatile is encoded in the id
-    if (items.properties?.palette && items.properties?.tl) value.palette = value.id >> 6;
+    if (items.properties?.palette && items.properties?.top_left) value.palette = value.id >> 6;
     list.push(value);
     if (typeof value === "object") open.add(value);
     redraw();
@@ -287,10 +457,13 @@ function arrayEditor(s, parent, key) {
 
   const label = (v, i) => {
     const parts = (s["x-label"] ?? ["name"]).map(k => v[k]).filter(x => x !== undefined);
-    if (!parts.length) return `Entry ${i + 1}`;
+    if (!parts.length) return `${key === "sprites" ? "Sprite" : "Entry"} ${i + 1}`;
     return key === "area_types" ? title(v.name) : parts.join("  ");
   };
+  // Cards are built when opened, by which time another metasprite may have been the last one built
+  const context = spriteContext;
   const cards = list.map((v, i) => {
+    const picture = scale => key === "sprites" ? preview(scale, () => spriteTileImage(context, v)) : entryPreview(v, scale);
     const move = to => { list.splice(to, 0, ...list.splice(i, 1)); redraw(); };
     const tools = fixed ? [] : [
       button("Up", () => move(i - 1), { className: "small", disabled: i === 0 }),
@@ -305,7 +478,8 @@ function arrayEditor(s, parent, key) {
       button("Delete", () => { list.splice(i, 1); redraw(); }, { className: "small" }),
     ];
     const build = () => {
-      const large = entryPreview(v, 6);
+      spriteContext = context;
+      const large = key === "sprites" ? null : entryPreview(v, 6);
       const box = el("div", {}, ...(large ? [large] : []), objectEditor(items, v));
       if (currentTab === "objects" && v.id === BOWSER_ID) {
         box.append(el("div", { className: "object" }, paletteRow("bowser", "Bowser colors",
@@ -314,7 +488,7 @@ function arrayEditor(s, parent, key) {
       if (currentTab === "area_types" && v.name === "ground") box.append(groundOverrides());
       return box;
     };
-    return card(v, label(v, i), build, tools, entryPreview(v, 2));
+    return card(v, label(v, i), build, tools, picture(2));
   });
   const box = el("div", {}, ...cards, addButton);
   if (list.length > 10) {
