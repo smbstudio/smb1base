@@ -298,7 +298,9 @@ function field(rawSchema, parent, key) {
   }
   if (s.format === "metasprite-ref") {
     const entry = spriteContext;
-    const object = currentTab === "objects" ? data.objects.find(o => o.frames === parent) : undefined;
+    // Drawn with the palette of the object whose state (or preview) this is
+    const object = currentTab === "objects"
+      ? data.objects.find(o => o === parent || Object.values(o.states ?? {}).some(s => s.frames === parent)) : undefined;
     // A duplicate can only reuse a metasprite earlier in the list
     const choices = () => key === "duplicate" ? data.metasprites.slice(0, data.metasprites.indexOf(entry)) : data.metasprites;
     return tileButton(value ? spriteLabel(value) : "Choose", () => metaspriteImage(parent[key], object),
@@ -314,6 +316,8 @@ function field(rawSchema, parent, key) {
       ?? s.anyOf[0];
     return field(match, parent, key);
   }
+  if (s.format === "object-behavior") return behaviorSelect(parent);
+  if (s.format === "object-states") return statesEditor(parent);
   if (s.type === "object") return objectEditor(s, value);
   if (s.type === "array") return arrayEditor(s, parent, key);
   // The only read only text is the area type name, which is lowercase in the file
@@ -344,6 +348,52 @@ function field(rawSchema, parent, key) {
   return picture ? el("span", { className: "item" }, picture, input) : input;
 }
 
+const drawMethodOf = object => {
+  const draw = data.behaviors.find(b => b.name === object.behavior)?.draw;
+  return data.draw_methods.find(d => d.name === draw);
+};
+
+// Picking a behavior gives the object the states its draw method has
+function behaviorSelect(object) {
+  const choices = data.behaviors.filter(b => b.fixed_id === undefined || b.fixed_id === object.id);
+  const select = el("select", { onchange: () => { setBehavior(object, select.value); check(); draw(); } },
+    ...(choices.some(b => b.name === object.behavior) ? [] : [el("option", { value: "", textContent: "Choose" })]),
+    ...choices.map(b => el("option", { value: b.name, textContent: title(b.name) })));
+  select.value = object.behavior ?? "";
+  const behavior = data.behaviors.find(b => b.name === object.behavior);
+  const code = behavior && [`init ${behavior.init}`, `update ${behavior.update}`,
+    ...(behavior.draw ? [`draw ${drawMethodOf(object).label}`] : [])].join(", ");
+  const help = behavior && el("div", { className: "help", textContent: [behavior.description, code].filter(Boolean).join(". ") });
+  return el("div", {}, select, help);
+}
+
+function setBehavior(object, name) {
+  object.behavior = name;
+  const draw = drawMethodOf(object);
+  if (!draw) { delete object.states; return; }
+  // States with the same name keep their frames, the others start as another object drawn the same way
+  const model = data.objects.find(o => o !== object && o.states && drawMethodOf(o) === draw)?.states ?? {};
+  object.states = Object.fromEntries(draw.states.map(state => {
+    const own = object.states?.[state.name];
+    const value = structuredClone((own?.frames.length === state.frames ? own : model[state.name])
+      ?? { frames: Array(state.frames).fill("") });
+    if (state.animated) value.cycle ??= 16; else delete value.cycle;
+    return [state.name, value];
+  }));
+}
+
+// One row per state of the object's draw method: its frames and, if animated, how fast they cycle
+function statesEditor(object) {
+  const box = el("div", { className: "object" });
+  for (const state of drawMethodOf(object)?.states ?? []) {
+    const value = object.states[state.name];
+    const frames = value.frames.map((_, i) => field(schema.$defs.metaspriteRef, value.frames, i));
+    const cycle = state.animated ? field(schema.$defs.animationCycle, value, "cycle") : null;
+    box.append(row(state.name, { description: state.description }, el("span", { className: "inline" }, ...frames, cycle)));
+  }
+  return box;
+}
+
 // The picture shown next to a metatile id
 function metatilePreview(parent, key) {
   const metatile = () => data.metatiles.find(m => m.id === parent[key]);
@@ -356,7 +406,10 @@ function entryPreview(value, scale) {
   if (currentTab === "landforms") {
     return preview(scale, () => metatileImage(data.metatiles.find(m => m.id === value.tiles.center)));
   }
-  if (currentTab === "objects" && value.frames) return preview(scale, () => metaspriteImage(value.frames[0], value));
+  if (currentTab === "objects") return preview(scale, () => {
+    const frame = gfx.objectFrame(value);
+    return frame && metaspriteImage(frame, value);
+  });
   return null;
 }
 
@@ -714,7 +767,8 @@ async function load() {
     return;
   }
   $("file").textContent = `${dir}/${FILE}`;
-  const hidden = ["$schema", "version", "object_defaults", "palettes"];
+  // The behavior catalogs are chosen from on the objects tab. They only change along with the asm.
+  const hidden = ["$schema", "version", "object_defaults", "palettes", "draw_methods", "behaviors"];
   const keys = Object.keys(schema.properties).filter(k => !hidden.includes(k) && k in data);
   $("area").replaceChildren(...data.area_types.map(a => el("option", { value: a.name, textContent: title(a.name) })));
   $("area").value = currentArea().name;

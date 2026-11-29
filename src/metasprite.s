@@ -11,11 +11,25 @@
 ;
 ; File format
 ;
-;   "objects": [ {id, name, aliases, frames}, ... ]
+;   "draw_methods": [ {name, label, states}, ... ]
+;     Enemy draw routines (src/sprite_render.s). The routine picks one of its states and calls SetStateFrame or
+;     SetAnimatedStateFrame with STATE_<name>_<state>, and the object decides which metasprites that state shows.
+;       states    - [{name, frames, animated, description}]. Animated states have 2 frames, the others 1
+;
+;   "behaviors": [ {name, init, update, draw, fixed_id}, ... ]
+;     The code an object runs. The init, movement, run and draw JumpEngine tables are generated from these.
+;       init      - Routine run when the object spawns
+;       update    - Ids below $15 (normal enemies): movement, run from RunNormalEnemies. Others: the run routine
+;       draw      - Draw method name. Required for normal enemies and not allowed for the others
+;       fixed_id  - The only id the behavior works with, because its code checks for it
+;
+;   "objects": [ {id, name, aliases, behavior, states, palette, preview}, ... ]
 ;     The game's object (enemy) ids. Each name and alias becomes an asm constant with the id (inc/constants.inc).
-;       frames    - Full names of the metasprites the object is drawn with. Informational for tools, but each
-;                   name must exist. Tools draw the object with the first one.
-;       palette   - Optional, tools only: palette bits the game code ORs into the frame's palette (red koopas)
+;       behavior  - Name of a behavior
+;       states    - Normal enemies: {state: {frames, cycle}} for every state of the behavior's draw method.
+;                   cycle is the frames for the whole animation of animated states (2-256, a power of 2)
+;       palette   - Palette bits OR'd into the frame's palette (red koopas). Set in game for normal enemies only
+;       preview   - Tools only: the frame to show objects without states with. The others use their first state
 ;
 ;   "object_defaults": { NAME: defaults, ... }
 ;     Defaults shared by every metasprite with "object": NAME. Any of them can be overridden on a single frame.
@@ -50,7 +64,8 @@
 ;   Each sprite has a tile, a "$XX" hex string ($00-$3F), and may set "vram", "flip_h", "flip_v" and
 ;   "force_palette" (0-3). force_palette uses that palette instead of the one the object is drawn with in game.
 ;
-; Generated symbols: METASPRITE_<name>, <object>_PALETTE, METASPRITES_COUNT, METASPRITE_<id>_BANK and the Metasprite*Table* tables.
+; Generated symbols: STATE_<draw method>_<state>, ObjectFrameStart, ObjectFrames, ObjectAnimMask, ObjectPalette,
+; the object JumpEngine tables, METASPRITE_<name>, <object>_PALETTE, METASPRITES_COUNT, METASPRITE_<id>_BANK and the Metasprite*Table* tables.
 
 .segment "METASPRITE"
 

@@ -100,13 +100,19 @@ function generateSettings(a, settingsText) {
     colors(palettes.player?.[name], `palettes.player.${name}`, "PLAYER_COLOR_" + name.toUpperCase());
   }
 
-  generateObjects(a, settings);
+  const objects = generateObjects(a, settings);
   const metatiles = generateMetatiles(a, settings);
   const metasprites = generateMetasprites(a, settings, options);
   // Each block has its own assembler object, so the caller passes its own
   globalThis.settingsTables = {
     metatiles: a => emitMetatiles(a, metatiles),
     metasprites: (a, defines) => emitMetasprites(a, defines, metasprites),
+    objectInit: a => emitJumpTable(a, objects.init),
+    objectRun: a => emitJumpTable(a, objects.run),
+    objectMovement: a => emitJumpTable(a, objects.movement),
+    objectDraw: a => emitJumpTable(a, objects.draw),
+    objectPalettes: a => { a.label("ObjectPalette"); a.byte(objects.palettes); },
+    objectFrames: a => emitObjectFrames(a, objects, metasprites),
   };
 }
 
@@ -228,31 +234,156 @@ function generateBuildOptions(a, build) {
   return options;
 }
 
-// Enemy object ids
+// Enemy object ids, their behaviors and the frames each state draws. Returns the dispatch and frame tables.
 function generateObjects(a, settings) {
-  const objects = settings.objects;
-  if (!Array.isArray(objects)) throw new Error("project_settings.json \"objects\" must be an array of entries");
+  // Ids below this run through RunNormalEnemies, which calls the draw method and the movement (update) code.
+  // The ones above have a single update routine that does everything. Matches the checks in src/object.s.
+  const FIRST_SPECIAL_ID = 0x15;
+  // Vanilla dispatch table sizes. Unused ids are padded up to these so that a stray id still lands on a stub.
+  const INIT_COUNT = 0x37, RUN_COUNT = 0x36;
+  const CYCLES = [2, 4, 8, 16, 32, 64, 128, 256];
+  const isName = v => typeof v === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v);
+  const list = (key, what) => {
+    if (!Array.isArray(settings[key])) throw new Error(`project_settings.json "${key}" must be an array of ${what}`);
+    return settings[key];
+  };
+
+  // Draw methods are asm routines that pick a state, and the object's data decides which metasprites the state shows
+  const draws = new Map();
+  list("draw_methods", "draw methods").forEach((draw, index) => {
+    const fail = message => { throw new Error(`project_settings.json draw method ${index + 1} (${draw?.name}): ${message}`); };
+    if (!/^[A-Z][A-Z0-9_]*$/.test(draw?.name ?? "")) fail("name must be an upper case identifier");
+    if (draws.has(draw.name)) fail("duplicate name");
+    if (!isName(draw.label)) fail("label must be the asm routine name");
+    if (!Array.isArray(draw.states) || !draw.states.length) fail("states must be a nonempty array");
+    let offset = 0;
+    const states = new Set();
+    for (const state of draw.states) {
+      if (!/^[a-z][a-z0-9_]*$/.test(state?.name ?? "")) fail("state names must be lower case identifiers");
+      if (states.has(state.name)) fail(`duplicate state ${state.name}`);
+      states.add(state.name);
+      // The animation code alternates between two frames, see SetAnimatedStateFrame
+      if (state.animated ? state.frames !== 2 : state.frames !== 1) fail(`state ${state.name}: animated states have 2 frames, others 1`);
+      // The offset of the state's frames within the object's run in ObjectFrames
+      a.assign(`STATE_${draw.name}_${state.name.toUpperCase()}`, offset);
+      offset += state.frames;
+    }
+    draws.set(draw.name, draw);
+  });
+
+  const behaviors = new Map();
+  list("behaviors", "behaviors").forEach((behavior, index) => {
+    const fail = message => { throw new Error(`project_settings.json behavior ${index + 1} (${behavior?.name}): ${message}`); };
+    if (!/^[a-z][a-z0-9_]*$/.test(behavior?.name ?? "")) fail("name must be a lower case identifier");
+    if (behaviors.has(behavior.name)) fail("duplicate name");
+    if (!isName(behavior.init) || !isName(behavior.update)) fail("init and update must be asm routine names");
+    if (behavior.draw !== undefined && !draws.has(behavior.draw)) fail(`unknown draw method ${JSON.stringify(behavior.draw)}`);
+    if (behavior.fixed_id !== undefined && !Number.isInteger(behavior.fixed_id)) fail("fixed_id must be an integer");
+    behaviors.set(behavior.name, behavior);
+  });
+
   const names = new Set();
-  const ids = new Set();
-  objects.forEach((object, index) => {
+  const byId = new Map();
+  list("objects", "entries").forEach((object, index) => {
     const fail = message => {
       const what = typeof object?.name === "string" ? ` (${object.name})` : "";
       throw new Error(`project_settings.json object ${index + 1}${what}: ${message}`);
     };
     if (object === null || typeof object !== "object" || Array.isArray(object)) fail("expected an object");
-    if (!Number.isInteger(object.id) || object.id < 0 || object.id > 255) fail("id must be an integer in 0-255");
-    if (ids.has(object.id)) fail("duplicate id");
-    ids.add(object.id);
+    if (!Number.isInteger(object.id) || object.id < 0 || object.id > 127) fail("id must be an integer in 0-127");
+    if (byId.has(object.id)) fail("duplicate id");
+    byId.set(object.id, object);
     if (object.aliases !== undefined && !Array.isArray(object.aliases)) fail("aliases must be an array");
     for (const name of [object.name, ...(object.aliases ?? [])]) {
-      if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) fail("names must be identifier strings");
+      if (!isName(name)) fail("names must be identifier strings");
       if (names.has(name)) fail(`duplicate name ${name}`);
       names.add(name);
       a.assign(name, object.id);
     }
-    // The frames are checked against the metasprites below
-    if (!Array.isArray(object.frames)) fail("frames must be an array of metasprite names");
+    if (object.palette !== undefined && (!Number.isInteger(object.palette) || object.palette < 0 || object.palette > 3)) {
+      fail("palette must be 0-3");
+    }
+
+    const behavior = behaviors.get(object.behavior);
+    if (!behavior) fail(`unknown behavior ${JSON.stringify(object.behavior)}`);
+    if (behavior.fixed_id !== undefined && behavior.fixed_id !== object.id) {
+      fail(`behavior ${behavior.name} only works with id $${behavior.fixed_id.toString(16)}: its code checks for that id`);
+    }
+    if (behavior.draw ? object.id >= FIRST_SPECIAL_ID : object.id < FIRST_SPECIAL_ID) {
+      fail(`behavior ${behavior.name} needs an id ${behavior.draw ? "below" : "of at least"} $15, since ` +
+        "ids below that are drawn and moved by RunNormalEnemies and the others are not");
+    }
+    // Checked against the metasprites in generateMetasprites
+    const states = behavior.draw ? draws.get(behavior.draw).states : [];
+    const given = object.states ?? {};
+    for (const key of Object.keys(given)) {
+      if (!states.some(s => s.name === key)) fail(`state ${key} is not drawn by behavior ${behavior.name}`);
+    }
+    for (const state of states) {
+      const value = given[state.name];
+      if (!Array.isArray(value?.frames) || value.frames.length !== state.frames) {
+        fail(`state ${state.name} needs ${state.frames} frame${state.frames > 1 ? "s" : ""}`);
+      }
+      if (state.animated ? !CYCLES.includes(value.cycle) : value.cycle !== undefined) {
+        fail(`state ${state.name}: ${state.animated ? `cycle must be one of ${CYCLES.join(", ")}` : "cycle is only for animated states"}`);
+      }
+    }
   });
+
+  const label = sym => ({ op: "sym", sym });
+  const ids = (from, to) => Array.from({ length: to - from }, (_, i) => byId.get(from + i));
+  const routine = (object, field, fallback) => {
+    const behavior = object && behaviors.get(object.behavior);
+    if (field === "draw") return behavior?.draw ? draws.get(behavior.draw).label : fallback;
+    return behavior?.[field] ?? fallback;
+  };
+  const maxId = Math.max(...byId.keys());
+  return {
+    // Each one is a JumpEngine table, emitted right after the jsr
+    init: ids(0, Math.max(INIT_COUNT, maxId + 1)).map(o => label(routine(o, "init", "NoInitCode"))),
+    // RunEnemyObjectsCore uses entry 0 for every normal enemy and id - $14 for the rest
+    run: [label("RunNormalEnemies"), ...ids(FIRST_SPECIAL_ID, Math.max(RUN_COUNT, maxId + 1))
+      .map(o => label(routine(o, "update", "NoRunCode")))],
+    movement: ids(0, FIRST_SPECIAL_ID).map(o => label(routine(o, "update", "NoMoveCode"))),
+    draw: ids(0, FIRST_SPECIAL_ID).map(o => label(routine(o, "draw", "Noop"))),
+    // OR'd into the sprite attributes by RunNormalEnemies before drawing
+    palettes: ids(0, FIRST_SPECIAL_ID).map(o => o?.palette ?? 0),
+    normal: ids(0, FIRST_SPECIAL_ID).map(o => o && draws.get(behaviors.get(o.behavior).draw)),
+  };
+}
+
+// Emits a JumpEngine table into the current segment
+function emitJumpTable(a, entries) {
+  for (const entry of entries) {
+    a.lobytes([entry]);
+    a.hibytes([entry]);
+  }
+}
+
+// Emits the frame tables of the normal enemies (indexed by id) into the current segment.
+// Each object has a run of metasprites in ObjectFrames, its draw method's states in order (STATE_* is the offset),
+// and ObjectAnimMask holds the FrameCounter bit that switches to the second frame of each animated state.
+function emitObjectFrames(a, objects, metasprites) {
+  const frames = [], masks = [], starts = [];
+  objects.normal.forEach((draw, id) => {
+    starts.push(frames.length);
+    if (!draw) return;
+    const object = metasprites.objectsById.get(id);
+    for (const state of draw.states) {
+      const value = object.states[state.name];
+      value.frames.forEach(name => {
+        frames.push(metasprites.ids.get(name));
+        masks.push(state.animated ? value.cycle >> 1 : 0);
+      });
+    }
+  });
+  if (frames.length > 256) throw new Error("project_settings.json objects: more than 256 enemy frames in total");
+  a.label("ObjectFrameStart");
+  a.byte(starts);
+  a.label("ObjectFrames");
+  a.byte(frames);
+  a.label("ObjectAnimMask");
+  a.byte(masks);
 }
 
 // Returns the metatile tables
@@ -497,13 +628,16 @@ function generateMetasprites(a, settings, options) {
   });
   a.assign("METASPRITES_COUNT", out.length);
 
+  const ids = new Map([...byName.keys()].map(name => [name, out.findIndex(slot => slot.name === name)]));
   for (const object of settings.objects) {
-    for (const frame of object.frames) {
+    const names = [...Object.values(object.states ?? {}).flatMap(s => s.frames), ...(object.preview ? [object.preview] : [])];
+    for (const frame of names) {
+      // Mouse metasprites are left out without mouse support, so they can't be checked then
       if (!byName.has(frame)) throw new Error(`project_settings.json object ${object.name}: frame ${JSON.stringify(frame)} is not a metasprite`);
     }
   }
 
-  return { slots: out, data: spriteData };
+  return { slots: out, data: spriteData, ids, objectsById: new Map(settings.objects.map(o => [o.id, o])) };
 }
 
 // Emits into the current segment and the fixed bank

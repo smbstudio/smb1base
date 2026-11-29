@@ -27,7 +27,7 @@ const OVERRIDES = {
 
 function loadGraphics(chrToolsSource, ldtkSource, files) {
   gfx = new Function(chrToolsSource + "\n" + ldtkSource +
-    "\nreturn { rgb: LDTK_NES_RGB, decode: decodeTile, sprites: ldtkObjectSprites, flipH: SPR_FLIP_H, flipV: SPR_FLIP_V,\n      name: ldtkMetaspriteName };")();
+    "\nreturn { rgb: LDTK_NES_RGB, decode: decodeTile, sprites: ldtkObjectSprites, flipH: SPR_FLIP_H, flipV: SPR_FLIP_V,\n      name: ldtkMetaspriteName, objectFrame: ldtkObjectFrame };")();
   chr = files;
 }
 
@@ -160,7 +160,7 @@ function metaspriteImage(name, object) {
     entry = data.metasprites.find(m => metaspriteName(m) === original);
   }
   if (!entry || !entry.sprites) return blank(16, 16);
-  const sprites = gfx.sprites(data, { frames: [name], palette: object?.palette });
+  const sprites = gfx.sprites(data, { preview: name, palette: object?.palette });
   const left = Math.min(...sprites.map(s => s.x)), top = Math.min(...sprites.map(s => s.y));
   const image = blank(Math.max(...sprites.map(s => s.x)) + 8 - left, Math.max(...sprites.map(s => s.y)) + 16 - top);
   const bank = bankOf(entry);

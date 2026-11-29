@@ -13,7 +13,9 @@
     "object_defaults",
     "metasprites",
     "metatiles",
-    "landforms"
+    "landforms",
+    "draw_methods",
+    "behaviors"
   ],
   "$defs": {
     "nesColor": {
@@ -111,7 +113,11 @@
     },
     "chrSheet": {
       "type": "string",
-      "enum": ["enemies", "castle", "castle_end"],
+      "enum": [
+        "enemies",
+        "castle",
+        "castle_end"
+      ],
       "description": "Sprite sheet the art is on, for vram 2-3. Only used by tools"
     },
     "paletteIndex": {
@@ -160,6 +166,49 @@
         "force_palette": {
           "$ref": "#/$defs/paletteIndex",
           "description": "Use this palette instead of the metasprite's"
+        }
+      }
+    },
+    "animationCycle": {
+      "type": "integer",
+      "enum": [
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "x-enum-labels": [
+        "2 frames (1 per frame)",
+        "4 frames (2 per frame)",
+        "8 frames (4 per frame)",
+        "16 frames (8 per frame)",
+        "32 frames (16 per frame)",
+        "64 frames (32 per frame)",
+        "128 frames (64 per frame)",
+        "256 frames (128 per frame)"
+      ],
+      "description": "Frames for the whole animation. Each frame shows for half of it (FrameCounter bit cycle / 2)"
+    },
+    "objectState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frames"
+      ],
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metaspriteRef"
+          },
+          "description": "The metasprites the state shows"
+        },
+        "cycle": {
+          "$ref": "#/$defs/animationCycle"
         }
       }
     }
@@ -787,6 +836,108 @@
         }
       }
     },
+    "draw_methods": {
+      "type": "array",
+      "description": "Enemy draw routines (src/sprite_render.s). Each picks one of its states, and the object settings say which metasprites that state shows. To add one, write the routine with SetStateFrame / SetAnimatedStateFrame and list it here",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "label",
+          "states"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$",
+            "description": "Prefix of the STATE_<name>_<state> constants"
+          },
+          "label": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "description": "The asm routine"
+          },
+          "states": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "frames"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2,
+                  "description": "Metasprites the state uses: 2 when animated, else 1"
+                },
+                "animated": {
+                  "type": "boolean",
+                  "description": "Alternates between its 2 frames, timed by the object's cycle"
+                },
+                "description": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "x-label": [
+        "name"
+      ]
+    },
+    "behaviors": {
+      "type": "array",
+      "description": "The code an object runs. Ids below $15 are normal enemies: RunNormalEnemies does the collisions, calls update for movement and draws with the draw method. The others only call update",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "init",
+          "update"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "init": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "description": "Routine run when the object spawns"
+          },
+          "update": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "description": "Routine run every frame: the movement of normal enemies, everything for the others"
+          },
+          "draw": {
+            "type": "string",
+            "description": "Name of a draw method. Required for normal enemies (ids below $15), not allowed for the others"
+          },
+          "fixed_id": {
+            "type": "integer",
+            "description": "The only id that works, because the code checks for it"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "x-label": [
+        "name"
+      ]
+    },
     "objects": {
       "type": "array",
       "items": {
@@ -795,13 +946,13 @@
         "required": [
           "id",
           "name",
-          "frames"
+          "behavior"
         ],
         "properties": {
           "id": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 255
+            "maximum": 127
           },
           "name": {
             "type": "string",
@@ -816,13 +967,25 @@
             "description": "Other names for the same id"
           },
           "palette": {
-            "$ref": "#/$defs/paletteIndex"
+            "$ref": "#/$defs/paletteIndex",
+            "description": "Palette bits OR'd into every frame. The game sets them for normal enemies (ids below $15)"
           },
-          "frames": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/metaspriteRef"
-            }
+          "behavior": {
+            "type": "string",
+            "format": "object-behavior",
+            "description": "The init, update and draw code"
+          },
+          "states": {
+            "type": "object",
+            "format": "object-states",
+            "additionalProperties": {
+              "$ref": "#/$defs/objectState"
+            },
+            "description": "The metasprites for each state of the behavior's draw method"
+          },
+          "preview": {
+            "$ref": "#/$defs/metaspriteRef",
+            "description": "Tools only: the frame objects without states are shown with"
           }
         }
       },
@@ -845,7 +1008,9 @@
           "vram": {
             "$ref": "#/$defs/vramSlot"
           },
-          "chr": {"$ref": "#/$defs/chrSheet"},
+          "chr": {
+            "$ref": "#/$defs/chrSheet"
+          },
           "bank": {
             "anyOf": [
               {
@@ -909,7 +1074,9 @@
           "vram": {
             "$ref": "#/$defs/vramSlot"
           },
-          "chr": {"$ref": "#/$defs/chrSheet"},
+          "chr": {
+            "$ref": "#/$defs/chrSheet"
+          },
           "bank": {
             "anyOf": [
               {

@@ -58,13 +58,17 @@ const SPR_FLIP_H = 0x40, SPR_FLIP_V = 0x80;
 const ldtkMetaspriteName = m => m.frame === undefined ? m.object
   : `${m.object}_${m.frame.trim().toUpperCase().replace(/[\s_]+/g, "_")}`;
 
-// The sprites of an object's first frame, the same layout src/metasprite.s builds (the unmirrored data).
+// The metasprite tools show an object with: its preview, or else the first frame of its first state
+const ldtkObjectFrame = object => object.preview ?? Object.values(object.states ?? {})[0]?.frames[0];
+
+// The sprites of an object's preview frame, the same layout src/metasprite.s builds (the unmirrored data).
 // x/y are relative to the object's 16x16 entity box, whose top left is the object position + (0, 8): where a
 // 1x2 metasprite with no offset draws.
 function ldtkObjectSprites(json, object) {
-  if (!object.frames.length) return null;
+  const frame = ldtkObjectFrame(object);
+  if (!frame) return null;
   const byName = new Map(json.metasprites.map(m => [ldtkMetaspriteName(m), m]));
-  let entry = byName.get(object.frames[0]);
+  let entry = byName.get(frame);
   while (entry.duplicate) entry = byName.get(entry.duplicate);
   const defaults = json.object_defaults[entry.object] ?? {};
   const get = (field, fallback) => entry[field] ?? defaults[field] ?? fallback;
