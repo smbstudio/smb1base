@@ -11,6 +11,18 @@ const MARIO_BANKS = ["CHR_BIGMARIO", "CHR_MARIOACTION", "CHR_SMALLMARIO", "CHR_S
 let gfx;                 // functions shared with the LDtk generator
 let chr = {};
 let previewArea = "ground";
+let previewOverride = "";
+
+// What a level can load over the colors of its area (see GetBackgroundColor, GetAlternatePalette1 and
+// AxeObj). control is the background color control value, palettes lists [key of "palettes", slot].
+const OVERRIDES = {
+  mushroom: { label: "Mushroom", tile: ["mushroom", 0] },
+  day_snow: { label: "Day snow", control: 5, tile: ["day_snow", 0] },
+  night_snow: { label: "Night snow", control: 6, tile: ["night_snow", 0] },
+  control_4: { label: "Control 4", control: 4 },
+  control_7: { label: "Control 7", control: 7, area: "castle" },
+  bowser: { label: "Bowser", sprite: ["bowser", 1] },
+};
 
 function loadGraphics(chrToolsSource, ldtkSource, files) {
   gfx = new Function(chrToolsSource + "\n" + ldtkSource +
@@ -21,6 +33,18 @@ function loadGraphics(chrToolsSource, ldtkSource, files) {
 const hexValue = s => parseInt(String(s).replace("$", ""), 16);
 const nesColor = s => gfx.rgb[hexValue(s)] ?? [255, 0, 255];
 const currentArea = () => data.area_types.find(a => a.name === previewArea) ?? data.area_types[0];
+
+// The colors on screen: those of the area with the selected override applied
+function currentColors() {
+  let { background_color, tile_palettes, sprite_palettes } = currentArea();
+  const { control, area, tile, sprite } = OVERRIDES[previewOverride] ?? {};
+  if (control) background_color = data.palettes.bg_color_ctrl[control - 4];
+  if (area) ({ tile_palettes, sprite_palettes } = data.area_types.find(a => a.name === area));
+  const replace = (set, [key, slot]) => set.with(slot, data.palettes[key]);
+  if (tile) tile_palettes = replace(tile_palettes, tile);
+  if (sprite) sprite_palettes = replace(sprite_palettes, sprite);
+  return { background_color, tile_palettes, sprite_palettes };
+}
 
 // A canvas that redraws itself from the current data on every repaint()
 function preview(scale, render) {
@@ -44,7 +68,7 @@ const repaint = () => { for (const c of document.querySelectorAll("canvas.previe
 
 function blank(width, height) {
   const image = new ImageData(width, height);
-  const color = [...nesColor(currentArea().background_color), 255];
+  const color = [...nesColor(currentColors().background_color), 255];
   for (let i = 0; i < width * height; i++) image.data.set(color, i * 4);
   return image;
 }
@@ -67,13 +91,13 @@ function drawBgTile(image, tile, palette, x, y) {
 
 function bgTileImage(tile, paletteIndex) {
   const image = blank(8, 8);
-  drawBgTile(image, tile, currentArea().palette.bg[paletteIndex], 0, 0);
+  drawBgTile(image, tile, currentColors().tile_palettes[paletteIndex], 0, 0);
   return image;
 }
 
 function metatileImage(m) {
   const image = blank(16, 16);
-  const palette = currentArea().palette.bg[m.palette];
+  const palette = currentColors().tile_palettes[m.palette];
   for (const [quad, x, y] of [["tl", 0, 0], ["tr", 8, 0], ["bl", 0, 8], ["br", 8, 8]]) {
     drawBgTile(image, m[quad], palette, x, y);
   }
@@ -102,7 +126,7 @@ function drawSprite(image, page, sprite, x, y) {
   const flipH = !!(sprite.attr & gfx.flipH), flipV = !!(sprite.attr & gfx.flipV);
   const halves = [sprite.tile & 0x3e, (sprite.tile & 0x3e) + 1];
   if (flipV) halves.reverse();
-  const palette = currentArea().palette.sprite[sprite.palette];
+  const palette = currentColors().sprite_palettes[sprite.palette];
   halves.forEach((t, half) => drawTile(image, page.subarray(t * 16, t * 16 + 16), palette, x, y + half * 8, flipH, flipV));
 }
 

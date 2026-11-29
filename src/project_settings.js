@@ -85,9 +85,9 @@ function generateSettings(a, settingsText) {
     if (object(area, path).name !== areaNames[i]) fail(`${path}.name`, `must be "${areaNames[i]}"`);
     a.assign(`AREA_BG_COLOR_${i}`, nesColor(area.background_color, `${path}.background_color`));
     const symbol = "PAL_" + areaNames[i].toUpperCase();
-    ["bg", "sprite"].forEach((half, h) => {
-      array(area.palette?.[half], `${path}.palette.${half}`, 4).forEach((row, r) =>
-        colors(row, `${path}.palette.${half}[${r}]`, symbol, h * 16 + r * 4));
+    ["tile_palettes", "sprite_palettes"].forEach((half, h) => {
+      array(area[half], `${path}.${half}`, 4).forEach((row, r) =>
+        colors(row, `${path}.${half}[${r}]`, symbol, h * 16 + r * 4));
     });
   });
 
