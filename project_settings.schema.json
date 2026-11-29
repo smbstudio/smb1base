@@ -67,8 +67,31 @@
     },
     "optionRef": {
       "type": "string",
-      "format": "option-ref",
-      "description": "Name of a build option"
+      "enum": [
+        "smb2j_features",
+        "multiple_powerups_on_screen",
+        "back_and_forth_player_animation",
+        "bhop_pattern_banking",
+        "mouse_support",
+        "mouse_display_cursor",
+        "mouse_sensitivity",
+        "debug_world_select",
+        "print_metasprite_ids",
+        "debug_frametime_overlay"
+      ],
+      "x-enum-labels": [
+        "SMB2J features",
+        "Multiple powerups on screen",
+        "Back-and-forth player animation",
+        "BHOP pattern banking",
+        "Mouse support",
+        "Display cursor",
+        "Sensitivity control",
+        "World select",
+        "Print metasprite IDs",
+        "Frame time overlay"
+      ],
+      "description": "Name of an on/off build setting"
     },
     "areaTypeRef": {
       "type": "string",
@@ -207,261 +230,326 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "USE_SMB2J_FEATURES": {
+            "mapper": {
+              "type": "string",
+              "default": "mmc3",
+              "enum": [
+                "mmc3",
+                "mmc5"
+              ],
+              "x-enum-labels": [
+                "MMC3",
+                "MMC5"
+              ],
+              "description": "MMC3 is the recommended option due to higher compatibility. MMC5 is still highly compatible, but also enables more features. Use MMC3 for most hacks, and MMC5 if you know what you are doing."
+            },
+            "smb2j_features": {
               "type": "boolean",
+              "title": "SMB2J features",
               "default": false,
               "description": "Add in backported features such as new sfx and wind from SMB2J NOTE: Not all features are backported yet."
             },
-            "MAPPER_MMC5": {
+            "multiple_powerups_on_screen": {
               "type": "boolean",
-              "default": false,
-              "description": "Mapper MMC5 is a more powerful mapper, but may have some compatibility issues with older emulators and powerpaks that aren't using the latest mapper set. It still has very high compatibility, and with the extra features and audio channels, it's the recommended option. Exactly one mapper must be enabled."
-            },
-            "MAPPER_MMC3": {
-              "type": "boolean",
-              "default": true,
-              "description": "Mapper MMC3 is the most compatible while still being reasonable feature rich target. Enabling this will reduce the amount of CHR available, so its only included for scenarios like making a repro cart and can work around the missing features."
-            },
-            "MULTIPLE_POWERUPS_ON_SCREEN": {
-              "type": "boolean",
+              "title": "Multiple powerups on screen",
               "default": true,
               "description": "Enable PowerUps and Flags to spawn on slot others than the special slot (slot 6)"
             },
-            "USE_LOOPING_ANIM_CYCLE": {
+            "back_and_forth_player_animation": {
               "type": "boolean",
+              "title": "Back-and-forth player animation",
               "default": false,
-              "description": "Instead of player animation cycles going 1, 2, 3, 1, 2 ,3 changes them to go backwards instead of looping. So for a 3 cycle anim it will do 1, 2, 3, 2, 1, 2, 3, 2, 1"
+              "description": "Play player animation cycles forwards then backwards (1, 2, 3, 2, 1) instead of looping (1, 2, 3, 1, 2, 3)"
             },
-            "LEVEL_FORMAT_LDTK": {
-              "type": "boolean",
-              "default": false,
-              "description": "Level format. false uses vanilla levels. true (LDtk) requires a runtime that is not yet implemented."
+            "level_format": {
+              "type": "string",
+              "default": "vanilla",
+              "enum": [
+                "vanilla",
+                "ldtk"
+              ],
+              "x-enum-labels": [
+                "Vanilla",
+                "LDtk"
+              ],
+              "description": "LDtk requires a runtime that is not yet implemented"
             },
-            "HUD_MODE": {
+            "hud_position": {
+              "type": "string",
+              "title": "HUD position",
+              "default": "top",
+              "enum": [
+                "top",
+                "bottom"
+              ],
+              "x-enum-labels": [
+                "Top",
+                "Bottom"
+              ],
+              "description": "Where the HUD is drawn"
+            },
+            "user_sram_size": {
               "type": "integer",
-              "default": 1,
-              "description": "HUD placement. 0: TOP, 1: BOTTOM, 2: SPRITE, 3: NONE. Only TOP and BOTTOM are implemented."
-            },
-            "USER_SRAM_SIZE": {
-              "type": "integer",
+              "title": "User SRAM size",
               "default": 0,
+              "minimum": 0,
+              "maximum": 8192,
               "description": "Reserve this many bytes of battery-backed SRAM starting at $6000 for user save data. The engine leaves this area untouched. 0 leaves all 8 KiB available for engine allocations."
             }
           },
-          "x-exclusive": [
-            [
-              "MAPPER_MMC5",
-              "MAPPER_MMC3"
-            ]
-          ],
           "required": [
-            "USE_SMB2J_FEATURES",
-            "MAPPER_MMC5",
-            "MAPPER_MMC3",
-            "MULTIPLE_POWERUPS_ON_SCREEN",
-            "USE_LOOPING_ANIM_CYCLE",
-            "LEVEL_FORMAT_LDTK",
-            "HUD_MODE",
-            "USER_SRAM_SIZE"
+            "mapper",
+            "smb2j_features",
+            "multiple_powerups_on_screen",
+            "back_and_forth_player_animation",
+            "level_format",
+            "hud_position",
+            "user_sram_size"
           ]
         },
         "audio": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "USE_VANILLA_MUSIC": {
-              "type": "boolean",
-              "default": true,
-              "description": "Use the original game audio engine for music. Enable exactly one music engine."
+            "music_engine": {
+              "type": "string",
+              "default": "vanilla",
+              "enum": [
+                "vanilla",
+                "famistudio",
+                "bhop"
+              ],
+              "x-enum-labels": [
+                "Vanilla",
+                "FamiStudio",
+                "BHOP (FamiTracker)"
+              ],
+              "description": "Engine used for music. See driver_famistudio.s or driver_bhop.s for how to use the custom engines."
             },
-            "USE_FAMISTUDIO_MUSIC": {
-              "type": "boolean",
-              "default": false,
-              "description": "Use the Famistudio engine for music. SEE the file `driver_famistudio.s` for more instructions on how to use this"
+            "sfx_engine": {
+              "type": "string",
+              "title": "SFX engine",
+              "default": "vanilla",
+              "enum": [
+                "vanilla",
+                "music_engine"
+              ],
+              "x-enum-labels": [
+                "Vanilla",
+                "Same as music"
+              ],
+              "description": "Engine used for sound effects. \"Same as music\" cannot be used with the vanilla music engine."
             },
-            "USE_BHOP_MUSIC": {
-              "type": "boolean",
-              "default": false,
-              "description": "Use the BHOP engine for Famitracker music playback. SEE the file `driver_bhop.s` for more instructions on how to use this"
+            "expansion_audio": {
+              "type": "string",
+              "default": "none",
+              "enum": [
+                "none",
+                "mmc5",
+                "vrc7"
+              ],
+              "x-enum-labels": [
+                "None",
+                "MMC5",
+                "VRC7"
+              ],
+              "description": "Expansion audio channels. MMC5 requires the MMC5 mapper."
             },
-            "DPCM_BANK_COUNT": {
+            "dpcm_bank_count": {
               "type": "integer",
+              "title": "DPCM bank count",
               "default": 0,
-              "description": "When using a custom audio engine with banked dpcm, you will need to specify here how many banks you are using If you aren't using DPCM, set it to 0. If you are using DPCM but not banked, set it to 1. If you are using banked dpcm, set it to however many banks you have."
+              "minimum": 0,
+              "maximum": 255,
+              "description": "For custom audio engines: 0 if you aren't using DPCM, 1 if DPCM is not banked, otherwise the number of DPCM banks"
             },
-            "VANILLA_SRAM_RESERVE": {
+            "vanilla_sram_reserve": {
               "type": "integer",
+              "title": "Vanilla SRAM reserve",
               "default": 0,
+              "minimum": 0,
+              "maximum": 8192,
               "description": "SRAM budget in bytes for the vanilla music driver. Increase it if driver settings increase its memory use so the level importer can account for it."
             },
-            "FAMISTUDIO_SRAM_RESERVE": {
+            "famistudio_sram_reserve": {
               "type": "integer",
+              "title": "FamiStudio SRAM reserve",
               "default": 139,
+              "minimum": 0,
+              "maximum": 8192,
               "description": "SRAM budget in bytes for the FamiStudio music driver. Increase it if driver settings increase its memory use so the level importer can account for it."
             },
-            "BHOP_SRAM_RESERVE": {
+            "bhop_sram_reserve": {
               "type": "integer",
+              "title": "BHOP SRAM reserve",
               "default": 292,
+              "minimum": 0,
+              "maximum": 8192,
               "description": "SRAM budget in bytes for the BHOP music driver. Increase it if driver settings increase its memory use so the level importer can account for it."
             },
-            "USE_VANILLA_SFX": {
+            "bhop_pattern_banking": {
               "type": "boolean",
-              "default": true,
-              "description": "Use the original SFX audio engine."
-            },
-            "USE_CUSTOM_ENGINE_SFX": {
-              "type": "boolean",
-              "default": false,
-              "description": "Use the custom music engine for SFX. Cannot be used with the vanilla music engine"
-            },
-            "FAMISTUDIO_USE_FAMITRACKER_TEMPO": {
-              "type": "boolean",
-              "default": true,
-              "description": "FamiStudio engine setting. See driver_famistudio.s. The defaults match the disco_mario sample music and will very likely not work for your project."
-            },
-            "FAMISTUDIO_USE_VOLUME_TRACK": {
-              "type": "boolean",
-              "default": true,
-              "description": "FamiStudio engine setting, must match what your FamiStudio export requires."
-            },
-            "FAMISTUDIO_CFG_DPCM_SUPPORT": {
-              "type": "boolean",
-              "default": true,
-              "description": "FamiStudio engine setting, must match what your FamiStudio export requires."
-            },
-            "BHOP_PATTERN_BANKING": {
-              "type": "boolean",
+              "title": "BHOP pattern banking",
               "default": true,
               "description": "BHOP engine setting for custom audio."
             },
-            "USE_MMC5_AUDIO": {
-              "type": "boolean",
-              "default": false,
-              "description": "Use the MMC5 expansion audio channels. Requires MAPPER_MMC5."
-            },
-            "USE_VRC7_AUDIO": {
-              "type": "boolean",
-              "default": false,
-              "description": "Use VRC7 expansion audio."
+            "famistudio_defines": {
+              "type": "object",
+              "title": "FamiStudio export settings",
+              "description": "FAMISTUDIO_* setting listed in the log FamiStudio shows when exporting your music.",
+              "propertyNames": {
+                "pattern": "^FAMISTUDIO_[A-Z0-9_]+$"
+              },
+              "additionalProperties": {
+                "type": "integer",
+                "default": 1
+              },
+              "x-name-placeholder": "FAMISTUDIO_..."
             }
           },
-          "x-exclusive": [
-            [
-              "USE_VANILLA_MUSIC",
-              "USE_FAMISTUDIO_MUSIC",
-              "USE_BHOP_MUSIC"
-            ]
-          ],
           "required": [
-            "USE_VANILLA_MUSIC",
-            "USE_FAMISTUDIO_MUSIC",
-            "USE_BHOP_MUSIC",
-            "DPCM_BANK_COUNT",
-            "VANILLA_SRAM_RESERVE",
-            "FAMISTUDIO_SRAM_RESERVE",
-            "BHOP_SRAM_RESERVE",
-            "USE_VANILLA_SFX",
-            "USE_CUSTOM_ENGINE_SFX",
-            "FAMISTUDIO_USE_FAMITRACKER_TEMPO",
-            "FAMISTUDIO_USE_VOLUME_TRACK",
-            "FAMISTUDIO_CFG_DPCM_SUPPORT",
-            "BHOP_PATTERN_BANKING",
-            "USE_MMC5_AUDIO",
-            "USE_VRC7_AUDIO"
+            "music_engine",
+            "sfx_engine",
+            "expansion_audio",
+            "dpcm_bank_count",
+            "vanilla_sram_reserve",
+            "famistudio_sram_reserve",
+            "bhop_sram_reserve",
+            "bhop_pattern_banking",
+            "famistudio_defines"
           ]
         },
         "mouse": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "USE_MOUSE_SUPPORT": {
+            "mouse_support": {
               "type": "boolean",
+              "title": "Mouse support",
               "default": false,
               "description": "Enable reading the SNES mouse plugged into port 2 instead of using a second player. This will certainly break the vanilla 2 player mode."
             },
-            "MOUSE_DISPLAY_CURSOR": {
+            "mouse_display_cursor": {
               "type": "boolean",
+              "title": "Display cursor",
               "default": false,
               "description": "Add a cursor to the screen where the mouse is (pointer is located at the X,Y coord for it)"
             },
-            "MOUSE_READ_FROM_PORT": {
+            "mouse_port": {
               "type": "integer",
+              "title": "Port",
               "default": 1,
-              "description": "Change this option to 2 to read the mouse from the second controller port instead of port 1 The controller will be read from the other port."
+              "enum": [
+                1,
+                2
+              ],
+              "x-enum-labels": [
+                "Port 1",
+                "Port 2"
+              ],
+              "description": "Controller port the mouse is read from. The controller is read from the other port."
             },
-            "MOUSE_CONFIG_CONTROLLER_SIZE": {
+            "mouse_controller_bytes": {
               "type": "integer",
+              "title": "Controller type",
               "default": 1,
-              "description": "1 or 2 bytes. Change to 2 to allow using the SNES controller extra buttons like L/R"
+              "enum": [
+                1,
+                2
+              ],
+              "x-enum-labels": [
+                "Standard (1 byte)",
+                "SNES, with L/R etc. (2 bytes)"
+              ],
+              "description": "Controller data to read. 2 bytes allows using the extra SNES controller buttons."
             },
-            "MOUSE_CONFIG_SENSITIVITY": {
+            "mouse_sensitivity": {
               "type": "boolean",
+              "title": "Sensitivity control",
               "default": false,
-              "description": "1: Allow mouse sensitivity to be clocked. 0: Disable."
+              "description": "Allow the mouse sensitivity to be changed"
             },
-            "MOUSE_X_MINIMUM": {
+            "mouse_x_minimum": {
               "type": "integer",
+              "title": "Minimum X",
               "default": 1,
+              "minimum": 1,
+              "maximum": 255,
               "description": "Cursor bound (1-255). The default gives a reasonable on screen area."
             },
-            "MOUSE_X_MAXIMUM": {
+            "mouse_x_maximum": {
               "type": "integer",
+              "title": "Maximum X",
               "default": 255,
+              "minimum": 1,
+              "maximum": 255,
               "description": "Cursor bound (1-255). The default gives a reasonable on screen area."
             },
-            "MOUSE_Y_MINIMUM": {
+            "mouse_y_minimum": {
               "type": "integer",
+              "title": "Minimum Y",
               "default": 1,
+              "minimum": 1,
+              "maximum": 255,
               "description": "Cursor bound (1-255). The default gives a reasonable on screen area."
             },
-            "MOUSE_Y_MAXIMUM": {
+            "mouse_y_maximum": {
               "type": "integer",
+              "title": "Maximum Y",
               "default": 239,
+              "minimum": 1,
+              "maximum": 255,
               "description": "Cursor bound (1-255). The default gives a reasonable on screen area."
             }
           },
           "required": [
-            "USE_MOUSE_SUPPORT",
-            "MOUSE_DISPLAY_CURSOR",
-            "MOUSE_READ_FROM_PORT",
-            "MOUSE_CONFIG_CONTROLLER_SIZE",
-            "MOUSE_CONFIG_SENSITIVITY",
-            "MOUSE_X_MINIMUM",
-            "MOUSE_X_MAXIMUM",
-            "MOUSE_Y_MINIMUM",
-            "MOUSE_Y_MAXIMUM"
+            "mouse_support",
+            "mouse_display_cursor",
+            "mouse_port",
+            "mouse_controller_bytes",
+            "mouse_sensitivity",
+            "mouse_x_minimum",
+            "mouse_x_maximum",
+            "mouse_y_minimum",
+            "mouse_y_maximum"
           ]
         },
         "debug": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "DEBUG_WORLD_SELECT": {
+            "debug_world_select": {
               "type": "boolean",
+              "title": "World select",
               "default": true,
               "description": "World select: on the level loading screen, press B to increase the level number and A to increase the world number."
             },
-            "PRINT_METASPRITE_IDS": {
+            "print_metasprite_ids": {
               "type": "boolean",
+              "title": "Print metasprite IDs",
               "default": false,
               "description": "Enable to print out all metasprite IDs when compiling. This can be useful to help when debugging or need to update the C headers"
             },
-            "DEBUG_ADD_EXTRA_LAG": {
+            "debug_extra_lag": {
               "type": "integer",
+              "title": "Extra lag cycles",
               "default": 0,
-              "description": "DO NOT USE - Adds extra lag for testing frame lag hiding code. Set to the value of number of cycles to burn"
+              "minimum": 0,
+              "maximum": 65535,
+              "description": "DO NOT USE - burns this many cycles each frame to test the lag frame hiding code"
             },
-            "DEBUG_DISPLAY_VISUAL_FRAMETIME": {
+            "debug_frametime_overlay": {
               "type": "boolean",
+              "title": "Frame time overlay",
               "default": false,
               "description": "Enable to show a red overlay on the screen that is a visual estimate for how long it took to process the frame. The larger the red overlay, the more time it took to process the frame"
             }
           },
           "required": [
-            "DEBUG_WORLD_SELECT",
-            "PRINT_METASPRITE_IDS",
-            "DEBUG_ADD_EXTRA_LAG",
-            "DEBUG_DISPLAY_VISUAL_FRAMETIME"
+            "debug_world_select",
+            "print_metasprite_ids",
+            "debug_extra_lag",
+            "debug_frametime_overlay"
           ]
         }
       },

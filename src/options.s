@@ -1,6 +1,6 @@
 ;;;;;;;;;;;;;;;;;;;
-; Every setting lives in project_settings.json (project_settings.schema.json describes the build options).
-; src/project_settings.js turns them into assembly constants, before anything else is included.
+; Every setting lives in project_settings.json (project_settings.schema.json describes the build settings).
+; src/project_settings.js maps them to assembly constants, before anything else is included.
 
 ; Declarations can't be inside an include guard
 .jsinput settingsFile, "project_settings.json"
