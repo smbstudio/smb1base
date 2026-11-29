@@ -65,34 +65,6 @@
       "format": "behavior-name",
       "description": "Known behavior name, or a new one with code written for it"
     },
-    "optionRef": {
-      "type": "string",
-      "enum": [
-        "smb2j_features",
-        "multiple_powerups_on_screen",
-        "back_and_forth_player_animation",
-        "bhop_pattern_banking",
-        "mouse_support",
-        "mouse_display_cursor",
-        "mouse_sensitivity",
-        "debug_world_select",
-        "print_metasprite_ids",
-        "debug_frametime_overlay"
-      ],
-      "x-enum-labels": [
-        "SMB2J features",
-        "Multiple powerups on screen",
-        "Back-and-forth player animation",
-        "BHOP pattern banking",
-        "Mouse support",
-        "Display cursor",
-        "Sensitivity control",
-        "World select",
-        "Print metasprite IDs",
-        "Frame time overlay"
-      ],
-      "description": "Name of an on/off build setting"
-    },
     "areaTypeRef": {
       "type": "string",
       "format": "area-type-ref",
@@ -136,6 +108,11 @@
       "minimum": 0,
       "maximum": 7,
       "description": "Sprite VRAM window"
+    },
+    "chrSheet": {
+      "type": "string",
+      "enum": ["enemies", "castle", "castle_end"],
+      "description": "Sprite sheet the art is on, for vram 2-3. Only used by tools"
     },
     "paletteIndex": {
       "type": "integer",
@@ -818,7 +795,6 @@
         "required": [
           "id",
           "name",
-          "chr",
           "frames"
         ],
         "properties": {
@@ -841,21 +817,6 @@
           },
           "palette": {
             "$ref": "#/$defs/paletteIndex"
-          },
-          "chr": {
-            "type": "string",
-            "title": "CHR sheet",
-            "enum": [
-              "enemies",
-              "castle",
-              "castle_end"
-            ],
-            "x-enum-labels": [
-              "Enemies (sprites_enemies.chr)",
-              "Castle (sprites_castle.chr)",
-              "Castle end (sprites_castle.chr, after Bowser)"
-            ],
-            "description": "Sprite sheet loaded in vram 2-3 while the object is on screen"
           },
           "frames": {
             "type": "array",
@@ -884,6 +845,7 @@
           "vram": {
             "$ref": "#/$defs/vramSlot"
           },
+          "chr": {"$ref": "#/$defs/chrSheet"},
           "bank": {
             "anyOf": [
               {
@@ -929,11 +891,7 @@
           },
           "frame": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_]+$"
-          },
-          "if": {
-            "$ref": "#/$defs/optionRef",
-            "description": "Only include when this build option is on"
+            "pattern": "^ *[A-Za-z0-9_][A-Za-z0-9_ ]*$"
           },
           "sprites": {
             "type": "array",
@@ -951,6 +909,7 @@
           "vram": {
             "$ref": "#/$defs/vramSlot"
           },
+          "chr": {"$ref": "#/$defs/chrSheet"},
           "bank": {
             "anyOf": [
               {

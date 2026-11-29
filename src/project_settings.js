@@ -37,7 +37,7 @@ function generateSettings(a, settingsText) {
 
   if (settings.version !== 1) fail("version", "only version 1 is supported");
 
-  const { options, enabled } = generateBuildOptions(a, settings.build);
+  const options = generateBuildOptions(a, settings.build);
 
   // Worlds and levels are 1 based in the file and 0 based in game (World1 = 0)
   const game = object(settings.game, "game");
@@ -102,7 +102,7 @@ function generateSettings(a, settingsText) {
 
   generateObjects(a, settings);
   const metatiles = generateMetatiles(a, settings);
-  const metasprites = generateMetasprites(a, settings, options, enabled);
+  const metasprites = generateMetasprites(a, settings, options);
   // Each block has its own assembler object, so the caller passes its own
   globalThis.settingsTables = {
     metatiles: a => emitMetatiles(a, metatiles),
@@ -110,7 +110,7 @@ function generateSettings(a, settingsText) {
   };
 }
 
-// Maps the settings onto the asm constants. Returns the constants, and the on/off settings by name for "if"
+// Maps the settings onto the asm constants. Returns the constants
 function generateBuildOptions(a, build) {
   // setting: constant
   const flags = {
@@ -182,7 +182,6 @@ function generateBuildOptions(a, build) {
     return value;
   };
   const options = {};
-  const enabled = {};
   const assign = (name, value) => {
     options[name] = value;
     a.assign(name, value);
@@ -202,7 +201,6 @@ function generateBuildOptions(a, build) {
     }
     for (const [key, name] of Object.entries(flags[section] ?? {})) {
       if (typeof values[key] !== "boolean") fail(`${section}.${key}`, "expected true or false");
-      enabled[key] = values[key];
       assign(name, Number(values[key]));
     }
     for (const [key, [name, min, max]] of Object.entries(numbers[section] ?? {})) {
@@ -227,7 +225,7 @@ function generateBuildOptions(a, build) {
     if (Object.hasOwn(options, name)) fail(path, "this is set by another build setting");
     assign(name, integer(value, path, 0, 65535));
   }
-  return { options, enabled };
+  return options;
 }
 
 // Enemy object ids
@@ -252,7 +250,6 @@ function generateObjects(a, settings) {
       names.add(name);
       a.assign(name, object.id);
     }
-    if (!["enemies", "castle", "castle_end"].includes(object.chr)) fail("chr must be enemies, castle or castle_end");
     // The frames are checked against the metasprites below
     if (!Array.isArray(object.frames)) fail("frames must be an array of metasprite names");
   });
@@ -365,7 +362,7 @@ function generateMetatiles(a, settings) {
 }
 
 // Assigns the metasprite ids and returns the table data. The format is described in src/metasprite.s
-function generateMetasprites(a, settings, options, enabled) {
+function generateMetasprites(a, settings, options) {
   // Attribute bits, matching SPR_FLIP_H, SPR_FLIP_V and SPR_NO_PALETTE in metasprite_engine.s
   const SPR_FLIP_H = 0x40;
   const SPR_FLIP_V = 0x80;
@@ -376,16 +373,14 @@ function generateMetasprites(a, settings, options, enabled) {
   for (const [object, defaults] of Object.entries(defaultsByObject)) {
     if (Number.isInteger(defaults?.palette)) a.assign(`${object}_PALETTE`, defaults.palette);
   }
+  // Frames are written as readable text ("Walking 1") and become part of the constant names (WALKING_1)
+  const frameName = frame => frame.trim().toUpperCase().replace(/[\s_]+/g, "_");
   const entries = settings.metasprites;
   if (!Array.isArray(entries)) throw new Error("project_settings.json \"metasprites\" must be an array of entries");
 
-  const DEFAULT_FIELDS = ["vram", "bank", "palette", "x_offset", "y_offset", "no_mirror"];
-  const ENTRY_FIELDS = new Set(["object", "frame", "if", "sprites", "duplicate", ...DEFAULT_FIELDS]);
+  const DEFAULT_FIELDS = ["vram", "bank", "chr", "palette", "x_offset", "y_offset", "no_mirror"];
+  const ENTRY_FIELDS = new Set(["object", "frame", "sprites", "duplicate", ...DEFAULT_FIELDS]);
   const hexByte = s => typeof s === "string" && /^\$[0-9A-F]{1,2}$/i.test(s) ? parseInt(s.slice(1), 16) : undefined;
-  const isEnabled = name => {
-    if (!Object.hasOwn(enabled, name)) throw new Error(`project_settings.json: "${name}" is not an on/off build setting`);
-    return enabled[name];
-  };
 
   const byName = new Map();
   const out = [];   // {name, left, right, bank} per ID
@@ -402,20 +397,23 @@ function generateMetasprites(a, settings, options, enabled) {
     if (typeof entry.object !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.object)) {
       fail("object must be an identifier string");
     }
-    if (entry.frame !== undefined && (typeof entry.frame !== "string" || !/^[A-Za-z0-9_]+$/.test(entry.frame))) {
-      fail("frame must be a string of letters, digits and underscores");
+    // Only the empty slot at ID 0 goes without
+    if (entry.frame === undefined ? index !== 0
+        : typeof entry.frame !== "string" || !/^ *[A-Za-z0-9_][A-Za-z0-9_ ]*$/.test(entry.frame)) {
+      fail("frame is required: letters, digits, spaces and underscores");
     }
-    if (entry.if !== undefined) {
-      if (typeof entry.if !== "string") fail("if must be a build setting name");
-      if (!isEnabled(entry.if)) return;
-    }
-    const name = entry.frame === undefined ? entry.object : `${entry.object}_${entry.frame}`;
+    const name = entry.frame === undefined ? entry.object : `${entry.object}_${frameName(entry.frame)}`;
     if (byName.has(name)) fail("duplicate name");
     const kinds = ["sprites", "duplicate"].filter(k => entry[k] !== undefined);
     if (kinds.length > 1) fail(`only one of ${kinds.join(", ")} may be set`);
 
     const defaults = defaultsByObject[entry.object] ?? {};
     const get = (field, fallback) => entry[field] ?? defaults[field] ?? fallback;
+    // vram 5 holds the mouse CHR, so without mouse support these are left out and take no ID
+    const sprites5 = Array.isArray(entry.sprites) && entry.sprites.some(s => s?.vram === 5);
+    if (!options.USE_MOUSE_SUPPORT && (sprites5 || get("vram") === 5)) return;
+    // Only the tools read chr, but a typo should still be reported
+    if (!["enemies", "castle", "castle_end"].includes(get("chr", "enemies"))) fail("chr must be enemies, castle or castle_end");
     const vramOf = v => {
       if (!Number.isInteger(v) || v < 0 || v > 7) fail("vram must be 0-7");
       return v;

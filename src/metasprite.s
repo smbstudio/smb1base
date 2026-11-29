@@ -16,8 +16,6 @@
 ;       frames    - Full names of the metasprites the object is drawn with. Informational for tools, but each
 ;                   name must exist. Tools draw the object with the first one.
 ;       palette   - Optional, tools only: palette bits the game code ORs into the frame's palette (red koopas)
-;       chr       - Tools only: sprite CHR in vram 2-3. "enemies", "castle" (CHR_SPR_CASTLE)
-;                   or "castle_end" (CHR_SPR_CASTLE_END in vram 3)
 ;
 ;   "object_defaults": { NAME: defaults, ... }
 ;     Defaults shared by every metasprite with "object": NAME. Any of them can be overridden on a single frame.
@@ -26,6 +24,10 @@
 ;                   1   - Misc sprites (like powerups and coins)
 ;                   2-3 - Enemy Sprites (Banked by area type. Castles use CHR_SPR_CASTLE)
 ;                   4-7 - MMC5 ONLY! Don't use these for anything that needs to work on MMC3
+;                   5   - Mouse CHR (also works on MMC3). Without mouse support, entries using it are left out
+;                         and take no ID
+;       chr       - Tools only: the sheet the art is on, for vram 2-3. "enemies" (default), "castle" (CHR_SPR_CASTLE)
+;                   or "castle_end" (CHR_SPR_CASTLE_END in vram 3). The game picks the sheet by area type
 ;       bank      - CHR bank constant name (e.g. "CHR_BIGMARIO") or number. Only read for the player. Default $ff
 ;       palette   - 0-3 - Base palette for the metasprite. Required for frames with sprites
 ;       x_offset  - Pixels to shift the whole metasprite from the object position. Default 0
@@ -36,8 +38,8 @@
 ;     The array index is the metasprite ID, exported as METASPRITE_<object>_<frame> (or METASPRITE_<object> when
 ;     there is no frame). ID 0 must stay an empty slot because it means "don't draw".
 ;       object    - string - Object name, used for the name and the defaults
-;       frame     - string - Optional animation frame name
-;       if        - string - Optional build option name. The entry (and its ID) only exists when it is nonzero
+;       frame     - string - Animation frame name, required except on ID 0. Spaces and lowercase are allowed:
+;                   "Walking 1" is exported as WALKING_1, which is how other entries must refer to it
 ;     and at most one of the following (neither makes an empty slot):
 ;       sprites   - 1-64 sprites [{tile, x, y}, ...]. x/y are relative to the object (plus the offsets).
 ;                   The usual 2x2 box is x 0 and 8, y 8 and 24: top left, top right, bottom left, bottom right.

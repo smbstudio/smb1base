@@ -27,7 +27,7 @@ const OVERRIDES = {
 
 function loadGraphics(chrToolsSource, ldtkSource, files) {
   gfx = new Function(chrToolsSource + "\n" + ldtkSource +
-    "\nreturn { rgb: LDTK_NES_RGB, decode: decodeTile, sprites: ldtkObjectSprites, flipH: SPR_FLIP_H, flipV: SPR_FLIP_V };")();
+    "\nreturn { rgb: LDTK_NES_RGB, decode: decodeTile, sprites: ldtkObjectSprites, flipH: SPR_FLIP_H, flipV: SPR_FLIP_V,\n      name: ldtkMetaspriteName };")();
   chr = files;
 }
 
@@ -115,7 +115,7 @@ function metatileImage(m) {
   return image;
 }
 
-// The CHR file and 1KB page within it mapped into a sprite window. chrSet is the "chr" of an object.
+// The CHR file and 1KB page within it mapped into a sprite window. chrSet is the "chr" of a metasprite.
 function spriteSource(vram, bank, chrSet) {
   const castle = chrSet === "castle" || chrSet === "castle_end";
   return [
@@ -145,14 +145,10 @@ function drawSprite(image, page, sprite, x, y) {
   halves.forEach((t, half) => drawTile(image, page.subarray(t * 16, t * 16 + 16), palette, x, y + half * 8, flipH, flipV));
 }
 
-const metaspriteName = m => m.frame === undefined ? m.object : `${m.object}_${m.frame}`;
+const metaspriteName = m => gfx.name(m);
 
-// The CHR sheet is set on objects, so a metasprite takes it from those using it (or others of its group)
-function chrSetOf(entry) {
-  const group = data.metasprites.filter(m => m.object === entry.object).map(metaspriteName);
-  const using = names => data.objects.find(o => o.frames.some(f => names.includes(f)));
-  return (using([metaspriteName(entry)]) ?? using(group))?.chr;
-}
+// The sheet the art is on, for vram 2-3
+const chrSetOf = entry => entry.chr ?? data.object_defaults[entry.object]?.chr ?? "enemies";
 
 const bankOf = entry => entry.bank ?? data.object_defaults[entry.object]?.bank;
 
@@ -168,7 +164,7 @@ function metaspriteImage(name, object) {
   const left = Math.min(...sprites.map(s => s.x)), top = Math.min(...sprites.map(s => s.y));
   const image = blank(Math.max(...sprites.map(s => s.x)) + 8 - left, Math.max(...sprites.map(s => s.y)) + 16 - top);
   const bank = bankOf(entry);
-  const chrSet = object ? object.chr : chrSetOf(entry);
+  const chrSet = chrSetOf(entry);
   for (const s of sprites) drawSprite(image, spritePage(s.vram, bank, chrSet), s, s.x - left, s.y - top);
   return image;
 }
