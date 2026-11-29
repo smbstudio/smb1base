@@ -3,48 +3,45 @@
   "version": 1,
   "build": {
     "general": {
-      "USE_SMB2J_FEATURES": false,
-      "MAPPER_MMC5": false,
-      "MAPPER_MMC3": true,
-      "MULTIPLE_POWERUPS_ON_SCREEN": true,
-      "USE_LOOPING_ANIM_CYCLE": false,
-      "LEVEL_FORMAT_LDTK": false,
-      "HUD_MODE": 1,
-      "USER_SRAM_SIZE": 0
+      "mapper": "mmc3",
+      "smb2j_features": false,
+      "multiple_powerups_on_screen": true,
+      "back_and_forth_player_animation": false,
+      "level_format": "vanilla",
+      "hud_position": "bottom",
+      "user_sram_size": 0
     },
     "audio": {
-      "USE_VANILLA_MUSIC": true,
-      "USE_FAMISTUDIO_MUSIC": false,
-      "USE_BHOP_MUSIC": false,
-      "DPCM_BANK_COUNT": 0,
-      "VANILLA_SRAM_RESERVE": 0,
-      "FAMISTUDIO_SRAM_RESERVE": 139,
-      "BHOP_SRAM_RESERVE": 292,
-      "USE_VANILLA_SFX": true,
-      "USE_CUSTOM_ENGINE_SFX": false,
-      "FAMISTUDIO_USE_FAMITRACKER_TEMPO": true,
-      "FAMISTUDIO_USE_VOLUME_TRACK": true,
-      "FAMISTUDIO_CFG_DPCM_SUPPORT": true,
-      "BHOP_PATTERN_BANKING": true,
-      "USE_MMC5_AUDIO": false,
-      "USE_VRC7_AUDIO": false
+      "music_engine": "vanilla",
+      "sfx_engine": "vanilla",
+      "expansion_audio": "none",
+      "dpcm_bank_count": 0,
+      "vanilla_sram_reserve": 0,
+      "famistudio_sram_reserve": 139,
+      "bhop_sram_reserve": 292,
+      "bhop_pattern_banking": true,
+      "famistudio_defines": {
+        "FAMISTUDIO_USE_FAMITRACKER_TEMPO": 1,
+        "FAMISTUDIO_USE_VOLUME_TRACK": 1,
+        "FAMISTUDIO_CFG_DPCM_SUPPORT": 1
+      }
     },
     "mouse": {
-      "USE_MOUSE_SUPPORT": false,
-      "MOUSE_DISPLAY_CURSOR": false,
-      "MOUSE_READ_FROM_PORT": 1,
-      "MOUSE_CONFIG_CONTROLLER_SIZE": 1,
-      "MOUSE_CONFIG_SENSITIVITY": false,
-      "MOUSE_X_MINIMUM": 1,
-      "MOUSE_X_MAXIMUM": 255,
-      "MOUSE_Y_MINIMUM": 1,
-      "MOUSE_Y_MAXIMUM": 239
+      "mouse_support": false,
+      "mouse_display_cursor": false,
+      "mouse_port": 1,
+      "mouse_controller_bytes": 1,
+      "mouse_sensitivity": false,
+      "mouse_x_minimum": 1,
+      "mouse_x_maximum": 255,
+      "mouse_y_minimum": 1,
+      "mouse_y_maximum": 239
     },
     "debug": {
-      "DEBUG_WORLD_SELECT": true,
-      "PRINT_METASPRITE_IDS": false,
-      "DEBUG_ADD_EXTRA_LAG": 0,
-      "DEBUG_DISPLAY_VISUAL_FRAMETIME": false
+      "debug_world_select": true,
+      "print_metasprite_ids": false,
+      "debug_extra_lag": 0,
+      "debug_frametime_overlay": false
     }
   },
   "game": {
@@ -433,9 +430,9 @@
     ]},
     {"object": "PEACH", "frame": "STANDING", "tiles": ["$28", "$2A", "$36", {"tile": "$36", "flip_h": true}]},
     {"object": "TOAD", "frame": "STANDING", "tiles": ["$14", {"tile": "$14", "flip_h": true}, "$16", {"tile": "$16", "flip_h": true}]},
-    {"object": "MOUSE", "frame": "POINTER", "tiles": ["$00", "$02"], "if": "MOUSE_DISPLAY_CURSOR"},
-    {"object": "MOUSE", "frame": "PINCH", "tiles": ["$04", "$06"], "if": "MOUSE_DISPLAY_CURSOR"},
-    {"object": "MOUSE", "frame": "DISCONNECTED", "tiles": ["$08", "$0A"], "if": "MOUSE_DISPLAY_CURSOR"}
+    {"object": "MOUSE", "frame": "POINTER", "tiles": ["$00", "$02"], "if": "mouse_display_cursor"},
+    {"object": "MOUSE", "frame": "PINCH", "tiles": ["$04", "$06"], "if": "mouse_display_cursor"},
+    {"object": "MOUSE", "frame": "DISCONNECTED", "tiles": ["$08", "$0A"], "if": "mouse_display_cursor"}
   ],
   "metatiles": [
     {"id": 0,   "name": "blank",                                        "tl": "$24", "bl": "$24", "tr": "$24", "br": "$24", "palette": 0, "flags": []},

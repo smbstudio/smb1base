@@ -37,17 +37,7 @@ function generateSettings(a, settingsText) {
 
   if (settings.version !== 1) fail("version", "only version 1 is supported");
 
-  // Section names only group the options, the keys are the asm names
-  const options = {};
-  for (const [section, values] of Object.entries(object(settings.build, "build"))) {
-    for (const [name, value] of Object.entries(object(values, `build.${section}`))) {
-      const path = `build.${section}.${name}`;
-      if (Object.hasOwn(options, name)) fail(path, "option is set twice");
-      if (typeof value !== "boolean" && !Number.isInteger(value)) fail(path, "expected true, false or an integer");
-      options[name] = Number(value);
-      a.assign(name, options[name]);
-    }
-  }
+  const { options, enabled } = generateBuildOptions(a, settings.build);
 
   // Worlds and levels are 1 based in the file and 0 based in game (World1 = 0)
   const game = object(settings.game, "game");
@@ -112,12 +102,132 @@ function generateSettings(a, settingsText) {
 
   generateObjects(a, settings);
   const metatiles = generateMetatiles(a, settings);
-  const metasprites = generateMetasprites(a, settings, options);
+  const metasprites = generateMetasprites(a, settings, options, enabled);
   // Each block has its own assembler object, so the caller passes its own
   globalThis.settingsTables = {
     metatiles: a => emitMetatiles(a, metatiles),
     metasprites: (a, defines) => emitMetasprites(a, defines, metasprites),
   };
+}
+
+// Maps the settings onto the asm constants. Returns the constants, and the on/off settings by name for "if"
+function generateBuildOptions(a, build) {
+  // setting: constant
+  const flags = {
+    general: {
+      smb2j_features: "USE_SMB2J_FEATURES",
+      multiple_powerups_on_screen: "MULTIPLE_POWERUPS_ON_SCREEN",
+      back_and_forth_player_animation: "USE_LOOPING_ANIM_CYCLE",
+    },
+    audio: { bhop_pattern_banking: "BHOP_PATTERN_BANKING" },
+    mouse: {
+      mouse_support: "USE_MOUSE_SUPPORT",
+      mouse_display_cursor: "MOUSE_DISPLAY_CURSOR",
+      mouse_sensitivity: "MOUSE_CONFIG_SENSITIVITY",
+    },
+    debug: {
+      debug_world_select: "DEBUG_WORLD_SELECT",
+      print_metasprite_ids: "PRINT_METASPRITE_IDS",
+      debug_frametime_overlay: "DEBUG_DISPLAY_VISUAL_FRAMETIME",
+    },
+  };
+  // setting: [constant, min, max]
+  const numbers = {
+    general: { user_sram_size: ["USER_SRAM_SIZE", 0, 8192] },
+    audio: {
+      dpcm_bank_count: ["DPCM_BANK_COUNT", 0, 255],
+      vanilla_sram_reserve: ["VANILLA_SRAM_RESERVE", 0, 8192],
+      famistudio_sram_reserve: ["FAMISTUDIO_SRAM_RESERVE", 0, 8192],
+      bhop_sram_reserve: ["BHOP_SRAM_RESERVE", 0, 8192],
+    },
+    mouse: {
+      mouse_port: ["MOUSE_READ_FROM_PORT", 1, 2],
+      mouse_controller_bytes: ["MOUSE_CONFIG_CONTROLLER_SIZE", 1, 2],
+      mouse_x_minimum: ["MOUSE_X_MINIMUM", 1, 255],
+      mouse_x_maximum: ["MOUSE_X_MAXIMUM", 1, 255],
+      mouse_y_minimum: ["MOUSE_Y_MINIMUM", 1, 255],
+      mouse_y_maximum: ["MOUSE_Y_MAXIMUM", 1, 255],
+    },
+    debug: { debug_extra_lag: ["DEBUG_ADD_EXTRA_LAG", 0, 65535] },
+  };
+  // setting: { choice: the constants it turns into }
+  const choices = {
+    general: {
+      mapper: { mmc3: { MAPPER_MMC3: 1, MAPPER_MMC5: 0 }, mmc5: { MAPPER_MMC3: 0, MAPPER_MMC5: 1 } },
+      level_format: { vanilla: { LEVEL_FORMAT_LDTK: 0 }, ldtk: { LEVEL_FORMAT_LDTK: 1 } },
+      // Matches HUD_TOP and HUD_BOTTOM in options.s
+      hud_position: { top: { HUD_MODE: 0 }, bottom: { HUD_MODE: 1 } },
+    },
+    audio: {
+      music_engine: {
+        vanilla: { USE_VANILLA_MUSIC: 1, USE_FAMISTUDIO_MUSIC: 0, USE_BHOP_MUSIC: 0 },
+        famistudio: { USE_VANILLA_MUSIC: 0, USE_FAMISTUDIO_MUSIC: 1, USE_BHOP_MUSIC: 0 },
+        bhop: { USE_VANILLA_MUSIC: 0, USE_FAMISTUDIO_MUSIC: 0, USE_BHOP_MUSIC: 1 },
+      },
+      sfx_engine: {
+        vanilla: { USE_VANILLA_SFX: 1, USE_CUSTOM_ENGINE_SFX: 0 },
+        music_engine: { USE_VANILLA_SFX: 0, USE_CUSTOM_ENGINE_SFX: 1 },
+      },
+      expansion_audio: {
+        none: { USE_MMC5_AUDIO: 0, USE_VRC7_AUDIO: 0 },
+        mmc5: { USE_MMC5_AUDIO: 1, USE_VRC7_AUDIO: 0 },
+        vrc7: { USE_MMC5_AUDIO: 0, USE_VRC7_AUDIO: 1 },
+      },
+    },
+  };
+
+  const fail = (path, message) => { throw new Error(`project_settings.json build.${path}: ${message}`); };
+  const object = (value, path) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) fail(path, "expected an object");
+    return value;
+  };
+  const options = {};
+  const enabled = {};
+  const assign = (name, value) => {
+    options[name] = value;
+    a.assign(name, value);
+  };
+  const integer = (value, path, min, max) => {
+    if (!Number.isInteger(value) || value < min || value > max) fail(path, `expected an integer in ${min}-${max}`);
+    return value;
+  };
+
+  for (const section of ["general", "audio", "mouse", "debug"]) {
+    const values = object(object(build, "")[section], section);
+    const known = [flags, numbers, choices].flatMap(table => Object.keys(table[section] ?? {}));
+    // Only the audio section has the FamiStudio defines
+    if (section === "audio") known.push("famistudio_defines");
+    for (const key of Object.keys(values)) {
+      if (!known.includes(key)) fail(`${section}.${key}`, "unknown setting");
+    }
+    for (const [key, name] of Object.entries(flags[section] ?? {})) {
+      if (typeof values[key] !== "boolean") fail(`${section}.${key}`, "expected true or false");
+      enabled[key] = values[key];
+      assign(name, Number(values[key]));
+    }
+    for (const [key, [name, min, max]] of Object.entries(numbers[section] ?? {})) {
+      assign(name, integer(values[key], `${section}.${key}`, min, max));
+    }
+    for (const [key, allowed] of Object.entries(choices[section] ?? {})) {
+      if (!Object.hasOwn(allowed, values[key])) {
+        fail(`${section}.${key}`, `must be one of: ${Object.keys(allowed).join(", ")}`);
+      }
+      for (const [name, value] of Object.entries(allowed[values[key]])) assign(name, value);
+    }
+  }
+  if (build.audio.sfx_engine === "music_engine" && build.audio.music_engine === "vanilla") {
+    fail("audio.sfx_engine", "the vanilla music engine can only be used with vanilla SFX");
+  }
+
+  // Passed through as is, since only the FamiStudio export knows what the music needs
+  const defines = object(build.audio.famistudio_defines, "audio.famistudio_defines");
+  for (const [name, value] of Object.entries(defines)) {
+    const path = `audio.famistudio_defines.${name}`;
+    if (!/^FAMISTUDIO_[A-Z0-9_]+$/.test(name)) fail(path, "name must start with FAMISTUDIO_ and be upper case");
+    if (Object.hasOwn(options, name)) fail(path, "this is set by another build setting");
+    assign(name, integer(value, path, 0, 65535));
+  }
+  return { options, enabled };
 }
 
 // Enemy object ids
@@ -254,7 +364,7 @@ function generateMetatiles(a, settings) {
 }
 
 // Assigns the metasprite ids and returns the table data. The format is described in src/metasprite.s
-function generateMetasprites(a, settings, options) {
+function generateMetasprites(a, settings, options, enabled) {
   // Attribute bits, matching SPR_FLIP_H, SPR_FLIP_V and SPR_NO_PALETTE in metasprite_engine.s
   const SPR_FLIP_H = 0x40;
   const SPR_FLIP_V = 0x80;
@@ -271,16 +381,16 @@ function generateMetasprites(a, settings, options) {
   const DEFAULT_FIELDS = ["vram", "bank", "palette", "x_offset", "y_offset", "no_mirror"];
   const ENTRY_FIELDS = new Set(["object", "frame", "if", "tiles", "sprites", "duplicate", ...DEFAULT_FIELDS]);
   const hexByte = s => typeof s === "string" && /^\$[0-9A-F]{1,2}$/i.test(s) ? parseInt(s.slice(1), 16) : undefined;
-  const option = name => {
-    if (!Object.hasOwn(options, name)) throw new Error(`project_settings.json: "${name}" is not a build option`);
-    return options[name];
+  const isEnabled = name => {
+    if (!Object.hasOwn(enabled, name)) throw new Error(`project_settings.json: "${name}" is not an on/off build setting`);
+    return enabled[name];
   };
 
   const byName = new Map();
   const out = [];   // {name, left, right, bank} per ID
   const boxData = [];
   const spriteData = [];
-  const printIds = option("PRINT_METASPRITE_IDS");
+  const printIds = options.PRINT_METASPRITE_IDS;
 
   entries.forEach((entry, index) => {
     const fail = message => {
@@ -296,8 +406,8 @@ function generateMetasprites(a, settings, options) {
       fail("frame must be a string of letters, digits and underscores");
     }
     if (entry.if !== undefined) {
-      if (typeof entry.if !== "string") fail("if must be a symbol name");
-      if (!option(entry.if)) return;
+      if (typeof entry.if !== "string") fail("if must be a build setting name");
+      if (!isEnabled(entry.if)) return;
     }
     const name = entry.frame === undefined ? entry.object : `${entry.object}_${entry.frame}`;
     if (byName.has(name)) fail("duplicate name");

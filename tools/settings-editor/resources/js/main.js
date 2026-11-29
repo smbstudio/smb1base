@@ -1,7 +1,7 @@
 const FILE = "project_settings.json";
 const SCHEMA_FILE = "project_settings.schema.json";
 
-let dir, text, data, schema, loaderSource, landformSource, currentTab;
+let dir, text, data, schema, loaderSource, landformSource, currentTab, undoHistory;
 let errors = [];
 const open = new WeakSet();   // expanded cards, by value so it survives reordering
 const filters = {};
@@ -46,6 +46,11 @@ function buildErrors(json) {
 }
 
 function check() {
+  // Keystrokes in one text box are a single undo step until the box is left or Enter is pressed
+  const typing = document.activeElement?.matches("input[type=text], input[type=number]");
+  undoHistory.record(currentTab, typing ? document.activeElement : null);
+  $("undo").disabled = !undoHistory.canUndo;
+  $("redo").disabled = !undoHistory.canRedo;
   errors = validate(data, schema, schema);
   if (!errors.length) errors = buildErrors(JSON.stringify(data));
   $("errors").replaceChildren(...errors.slice(0, 50).map(e => {
@@ -66,7 +71,6 @@ function suggestions(format) {
   const unique = list => [...new Set(list.filter(x => typeof x === "string"))].sort();
   const sources = {
     "metasprite-ref": () => data.metasprites.map(m => m.frame === undefined ? m.object : `${m.object}_${m.frame}`),
-    "option-ref": () => Object.values(data.build).flatMap(Object.keys),
     "chr-bank": () => [...data.metasprites, ...Object.values(data.object_defaults)].map(m => m.bank),
     "object-chr": () => data.objects.map(o => o.chr),
     "object-default-ref": () => [...Object.keys(data.object_defaults), ...data.metasprites.map(m => m.object)],
@@ -127,7 +131,9 @@ function field(rawSchema, parent, key) {
   }
   if (s.type === "boolean") return el("input", { type: "checkbox", checked: value, onchange: e => set(e.target.checked) });
   if (s.enum) {
-    const select = el("select", { onchange: e => set(e.target.value) }, ...s.enum.map(v => el("option", { textContent: v })));
+    // Set from the schema's list so that number choices stay numbers
+    const select = el("select", { onchange: e => set(s.enum[e.target.selectedIndex]) },
+      ...s.enum.map((v, i) => el("option", { value: v, textContent: s["x-enum-labels"]?.[i] ?? v })));
     select.value = value;
     return select;
   }
@@ -177,25 +183,29 @@ function entryPreview(value, scale) {
   return null;
 }
 
-function row(key, s, editor, remove) {
+function row(key, s, editor, remove, label) {
   const help = s.description ? el("div", { className: "help", textContent: s.description }) : null;
   const value = el("div", {}, remove ? el("span", { className: "inline" }, editor, remove) : editor, help);
-  return el("div", { className: "row" }, el("label", { textContent: /^[A-Z0-9_]+$/.test(key) ? key : title(key) }), value);
+  return el("div", { className: "row" }, el("label", { textContent: label ?? s.title ?? title(key) }), value);
 }
 
 function objectEditor(s, value) {
   const box = el("div", { className: "object" });
   // Maps such as object_defaults, where the user names the entries
   if (!s.properties) {
+    const items = resolve(s.additionalProperties, schema);
     for (const key of Object.keys(value)) {
-      box.append(card(value[key], key, () => field(s.additionalProperties, value, key),
-        [button("Delete", () => { delete value[key]; check(); draw(); }, { className: "small" })]));
+      const remove = button("Delete", () => { delete value[key]; check(); draw(); }, { className: "small" });
+      // Plain values fit on one line, the names are shown exactly as typed
+      box.append(items.type === "object"
+        ? card(value[key], key, () => field(s.additionalProperties, value, key), [remove])
+        : row(key, {}, field(s.additionalProperties, value, key), remove, key));
     }
-    const name = el("input", { placeholder: "NEW_NAME" });
+    const name = el("input", { placeholder: s["x-name-placeholder"] ?? "NEW_NAME", size: 32 });
     box.append(el("div", { className: "inline" }, name, button("Add", () => {
       if (!name.value || Object.hasOwn(value, name.value)) return;
       value[name.value] = makeDefault(s.additionalProperties, schema);
-      open.add(value[name.value]);
+      if (items.type === "object") open.add(value[name.value]);
       check(); draw();
     })));
     return box;
@@ -208,19 +218,11 @@ function objectEditor(s, value) {
     const optional = !s.required?.includes(key);
     const remove = optional && button("Remove", () => { delete value[key]; check(); draw(); }, { className: "small" });
     const editor = field(childSchema, value, key);
-    const group = s["x-exclusive"]?.find(g => g.includes(key));
-    // Exactly one of the group is on, like radio buttons
-    if (group) {
-      editor.onchange = () => {
-        for (const other of group) value[other] = other === key;
-        check(); draw();
-      };
-    }
     box.append(row(key, child, editor, remove || null));
   }
   if (missing.length) {
     box.append(row("add field", {}, el("div", { className: "inline" }, ...missing.map(([key, child]) =>
-      button("+ " + title(key), () => {
+      button("+ " + (child.title ?? title(key)), () => {
         value[key] = makeDefault(child, schema);
         check(); draw();
       }, { className: "small", title: child.description ?? "" })))));
@@ -422,6 +424,16 @@ function showTab(key) {
   if (changed) $("content").scrollTop = 0;
 }
 
+// direction is "undo" or "redo"
+function travel(direction) {
+  const step = undoHistory?.[direction]();
+  if (!step) return;
+  $("picker")?.remove();
+  // Show where the change happened
+  showTab(step.tab);
+  check();
+}
+
 // ---- Files ----
 
 const read = name => Neutralino.filesystem.readFile(`${dir}/${name}`);
@@ -462,6 +474,7 @@ async function load() {
     $("missing").textContent = missing.length ? `Run js65 build to get previews (missing ${missing.join(", ")})` : "";
     data = JSON.parse(loaded);
     text = loaded;
+    undoHistory = createHistory(data);
   } catch (e) {
     $("file").textContent = "Could not load: " + (e.message ?? e.code);
     return;
@@ -501,14 +514,23 @@ async function quit() {
 }
 
 $("save").onclick = save;
+$("undo").onclick = () => travel("undo");
+$("redo").onclick = () => travel("redo");
 $("area").onchange = e => { previewArea = e.target.value; repaint(); };
 $("reload").onclick = async () => {
   if (!dirty() || await ask("Unsaved changes", "Discard your changes and reload the file?")) load();
 };
 document.addEventListener("click", e => { if (!e.target.closest("#picker")) $("picker")?.remove(); });
+document.addEventListener("change", () => undoHistory?.commit());
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") $("picker")?.remove();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+  const key = e.key.toLowerCase();
+  // Filter and new name boxes (the ones with placeholders) are not part of the file, so keep their own undo
+  if ((e.ctrlKey || e.metaKey) && (key === "z" || key === "y") && !e.target.matches("input[placeholder]")) {
+    e.preventDefault();
+    travel(key === "y" || e.shiftKey ? "redo" : "undo");
+  }
 });
 
 Neutralino.init();
