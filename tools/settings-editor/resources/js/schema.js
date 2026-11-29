@@ -40,7 +40,7 @@ function validate(value, schema, root, path = []) {
       if (!Object.hasOwn(value, key)) errors.push(...fail(`is missing "${key}"`));
     }
     if (schema.not?.anyOf?.some(s => s.required.every(k => Object.hasOwn(value, k)))) {
-      errors.push(...fail("only one of tiles, sprites or duplicate may be set"));
+      errors.push(...fail("only one of sprites or duplicate may be set"));
     }
     for (const [key, v] of Object.entries(value)) {
       const names = schema.propertyNames?.pattern;

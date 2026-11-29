@@ -66,19 +66,11 @@ function ldtkObjectSprites(json, object) {
   const get = (field, fallback) => entry[field] ?? defaults[field] ?? fallback;
   const palette = get("palette") | (object.palette ?? 0);
   const xOff = get("x_offset", 0), yOff = get("y_offset", 0) - 8;
-  const sprite = (t, vram, x, y) => {
-    const spec = typeof t === "string" ? { tile: t } : t;
-    return {
-      tile: ldtkHex(spec.tile), vram, x, y,
-      attr: (spec.flip_h ? SPR_FLIP_H : 0) | (spec.flip_v ? SPR_FLIP_V : 0),
-      palette: spec.force_palette ?? palette,
-    };
-  };
-  if (entry.tiles) {
-    const pos = [[0, 8], [8, 8], [0, 24], [8, 24]];
-    return entry.tiles.map((t, i) => sprite(t, get("vram", 0), pos[i][0] + xOff, pos[i][1] + yOff));
-  }
-  return entry.sprites.map(s => sprite(s, s.vram ?? get("vram", 0), s.x + xOff, s.y + yOff));
+  return entry.sprites.map(s => ({
+    tile: ldtkHex(s.tile), vram: s.vram ?? get("vram", 0), x: s.x + xOff, y: s.y + yOff,
+    attr: (s.flip_h ? SPR_FLIP_H : 0) | (s.flip_v ? SPR_FLIP_V : 0),
+    palette: s.force_palette ?? palette,
+  }));
 }
 
 // Where each placeable enemy's image goes in gen_objects.png, and the entity pivot that lines it up.
@@ -116,7 +108,7 @@ function ldtkBuildContext(settingsText) {
   const palettes = Object.fromEntries(json.area_types.map(a =>
     [a.name, [...a.tile_palettes, ...a.sprite_palettes].flat().map(ldtkHex)]));
   const metatiles = json.metatiles.map(m => ({
-    ...m, tiles: { tl: ldtkHex(m.tl), tr: ldtkHex(m.tr), bl: ldtkHex(m.bl), br: ldtkHex(m.br) },
+    ...m, tiles: Object.fromEntries(["top_left", "top_right", "bottom_left", "bottom_right"].map(k => [k, ldtkHex(m[k])])),
   }));
   const ids = new Set(metatiles.map(m => m.id));
   for (const id of ids) if (id > 255) throw new Error("metatile id " + id + " doesn't fit the 16x16 tileset");
@@ -240,8 +232,7 @@ function ldtkRenderObjects(png, ctx, chr) {
   };
   const objects = ctx.objectsJson.objects;
   for (const [name, image] of layout) {
-    const chrSet = objects.find(o => o.name === name).chr ?? "enemies";
-    if (!pages[chrSet]) throw new Error(`object ${name}: unknown chr "${chrSet}"`);
+    const chrSet = objects.find(o => o.name === name).chr;
     for (const s of image.sprites) {
       const page = pages[chrSet][s.vram];
       if (!page) throw new Error(`object ${name}: vram ${s.vram} has no CHR the editor can draw`);
@@ -317,7 +308,7 @@ function ldtkRenderTileset(png, ctx, area, commonChr, areaChr) {
   };
   for (const m of ctx.metatiles) {
     const ox = (m.id & 15) * 16, oy = (m.id >> 4) * 16;
-    for (const [quad, qx, qy] of [["tl", 0, 0], ["tr", 8, 0], ["bl", 0, 8], ["br", 8, 8]]) {
+    for (const [quad, qx, qy] of [["top_left", 0, 0], ["top_right", 8, 0], ["bottom_left", 0, 8], ["bottom_right", 8, 8]]) {
       const px = decodeTile(tileBytes(m.tiles[quad]));
       for (let i = 0; i < 64; i++) {
         if (px[i] === 0) continue;

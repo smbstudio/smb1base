@@ -41,7 +41,7 @@
       "type": "string",
       "format": "bg-tile",
       "pattern": "^\\$[0-9A-Fa-f]{2}$",
-      "description": "Background tile $00-$FF"
+      "description": ""
     },
     "metatileRef": {
       "type": "integer",
@@ -53,7 +53,7 @@
     "metaspriteRef": {
       "type": "string",
       "format": "metasprite-ref",
-      "description": "Name of an existing metasprite"
+      "description": "An existing metasprite"
     },
     "chrBank": {
       "type": "string",
@@ -150,37 +150,6 @@
       },
       "minItems": 4,
       "maxItems": 4
-    },
-    "tile": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/spriteTile"
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "tile"
-          ],
-          "properties": {
-            "tile": {
-              "$ref": "#/$defs/spriteTile"
-            },
-            "flip_h": {
-              "type": "boolean",
-              "description": "Flip horizontally"
-            },
-            "flip_v": {
-              "type": "boolean",
-              "description": "Flip vertically"
-            },
-            "force_palette": {
-              "$ref": "#/$defs/paletteIndex",
-              "description": "Use this palette instead of the metasprite's"
-            }
-          }
-        }
-      ]
     },
     "sprite": {
       "type": "object",
@@ -849,6 +818,7 @@
         "required": [
           "id",
           "name",
+          "chr",
           "frames"
         ],
         "properties": {
@@ -874,8 +844,18 @@
           },
           "chr": {
             "type": "string",
-            "format": "object-chr",
-            "description": "CHR set used by the object"
+            "title": "CHR sheet",
+            "enum": [
+              "enemies",
+              "castle",
+              "castle_end"
+            ],
+            "x-enum-labels": [
+              "Enemies (sprites_enemies.chr)",
+              "Castle (sprites_castle.chr)",
+              "Castle end (sprites_castle.chr, after Bowser)"
+            ],
+            "description": "Sprite sheet loaded in vram 2-3 while the object is on screen"
           },
           "frames": {
             "type": "array",
@@ -955,15 +935,6 @@
             "$ref": "#/$defs/optionRef",
             "description": "Only include when this build option is on"
           },
-          "tiles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/tile"
-            },
-            "minItems": 1,
-            "maxItems": 4,
-            "description": "Up to 4 tiles in a 2x2 box"
-          },
           "sprites": {
             "type": "array",
             "items": {
@@ -971,7 +942,7 @@
             },
             "minItems": 1,
             "maxItems": 64,
-            "description": "Freely placed sprites"
+            "description": "Sprites placed relative to the object"
           },
           "duplicate": {
             "$ref": "#/$defs/metaspriteRef",
@@ -1011,18 +982,6 @@
           "anyOf": [
             {
               "required": [
-                "tiles",
-                "sprites"
-              ]
-            },
-            {
-              "required": [
-                "tiles",
-                "duplicate"
-              ]
-            },
-            {
-              "required": [
                 "sprites",
                 "duplicate"
               ]
@@ -1044,10 +1003,10 @@
         "required": [
           "id",
           "name",
-          "tl",
-          "bl",
-          "tr",
-          "br",
+          "top_left",
+          "bottom_left",
+          "top_right",
+          "bottom_right",
           "palette",
           "flags"
         ],
@@ -1056,22 +1015,22 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 255,
-            "description": "The top two bits must equal the palette"
+            "description": ""
           },
           "name": {
             "type": "string",
             "pattern": "\\S"
           },
-          "tl": {
+          "top_left": {
             "$ref": "#/$defs/bgTile"
           },
-          "bl": {
+          "bottom_left": {
             "$ref": "#/$defs/bgTile"
           },
-          "tr": {
+          "top_right": {
             "$ref": "#/$defs/bgTile"
           },
-          "br": {
+          "bottom_right": {
             "$ref": "#/$defs/bgTile"
           },
           "palette": {
