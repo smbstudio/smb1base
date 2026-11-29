@@ -12,8 +12,10 @@
 ; File format
 ;
 ;   "draw_methods": [ {name, label, states}, ... ]
-;     Enemy draw routines (src/sprite_render.s). The routine picks one of its states and calls SetStateFrame or
+;     Object draw routines (label). The routine picks one of its states and calls SetStateFrame or
 ;     SetAnimatedStateFrame with STATE_<name>_<state>, and the object decides which metasprites that state shows.
+;     A state can stand for an index the code picks (jumpspring step, power-up type), not only an action.
+;     Both helpers write EnemyMetasprite,x and read the frames of Enemy_ID,x.
 ;       states    - [{name, frames, animated, description}]. Animated states have 2 frames, the others 1
 ;
 ;   "behaviors": [ {name, init, update, normal, run, draw, flags, fixed_id}, ... ]
@@ -26,22 +28,28 @@
 ;                   and they get OBJFLAG_NORMAL, which the engine checks in place of vanilla's "id below $15"
 ;       run       - Routine run every frame that calls update through EnemyMovementSubs (RunLargePlatform).
 ;                   Not for normal enemies
-;       draw      - Draw method name. Required for normal enemies and not allowed for the others
-;       flags     - Names of OBJFLAG_<NAME> bits to set in ObjectFlags. The engine tests these where vanilla compared
-;                   ids. low_stomp: no height check on stomps, and a stomp makes a shell instead of demoting.
-;                   walker: lands on blocks and turns around on bumps. demote: a shell, fireball or star turns it
-;                   into a koopa (and #1 of the id). fireproof: fireballs do not hurt it. squish: goomba (flattened
-;                   when stomped, 100 points, killed by a bumped block). fireball_pass: fireballs pass through it.
-;                   ledge_turn: turns around at ledges (red koopa)
+;       draw      - Draw method name. Required for normal enemies, whose draw table entry can call any draw method:
+;                   this is the default for their objects. The others call their draw routine from their own code,
+;                   so their objects have to use it
+;       flags     - The vanilla flags: the default for objects given the behavior (see the object flags)
 ;       fixed_id  - The only id the behavior works with, because other code checks for it
 ;
-;   "objects": [ {id, name, aliases, behavior, states, palette, preview}, ... ]
+;   Object flags are names of OBJFLAG_<NAME> bits to set in ObjectFlags. The engine tests these where vanilla
+;     compared ids. low_stomp: no height check on stomps, and a stomp makes a shell instead of demoting.
+;     walker: lands on blocks and turns around on bumps. demote: a shell, fireball or star turns it into a koopa
+;     (and #1 of the id). fireproof: fireballs do not hurt it. squish: goomba (flattened when stomped, 100 points,
+;     killed by a bumped block). fireball_pass: fireballs pass through it. ledge_turn: turns around at ledges
+;
+;   "objects": [ {id, name, aliases, behavior, flags, draw, states, palette, preview}, ... ]
 ;     The game's object (enemy) ids. Each name and alias becomes an asm constant with the id (inc/constants.inc).
 ;       behavior  - Name of a behavior
-;       states    - Normal enemies: {state: {frames, cycle}} for every state of the behavior's draw method.
+;       flags     - Object flag names (see above). Default: the behavior's flags
+;       draw      - Draw method name. Default: the behavior's. Kept, but unused, when the behavior draws nothing
+;       states    - {state: {frames, cycle}} for every state of the draw method, if there is one.
 ;                   cycle is the frames for the whole animation of animated states (2-256, a power of 2)
 ;       palette   - Palette bits OR'd into the frame's palette (red koopas). Set in game for normal enemies only
-;       preview   - Tools only: the frame to show objects without states with. The others use their first state
+;       preview   - Tools only: the frame to show objects the game doesn't draw with states. Not allowed on the
+;                   others, which show their first state
 ;
 ;   "object_defaults": { NAME: defaults, ... }
 ;     Defaults shared by every metasprite with "object": NAME. Any of them can be overridden on a single frame.

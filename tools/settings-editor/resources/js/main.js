@@ -317,6 +317,7 @@ function field(rawSchema, parent, key) {
     return field(match, parent, key);
   }
   if (s.format === "object-behavior") return behaviorSelect(parent);
+  if (s.format === "object-draw") return drawSelect(parent);
   if (s.format === "object-states") return statesEditor(parent);
   if (s.type === "object") return objectEditor(s, value);
   if (s.type === "array") return arrayEditor(s, parent, key);
@@ -348,35 +349,74 @@ function field(rawSchema, parent, key) {
   return picture ? el("span", { className: "item" }, picture, input) : input;
 }
 
-const drawMethodOf = object => {
-  const draw = data.behaviors.find(b => b.name === object.behavior)?.draw;
-  return data.draw_methods.find(d => d.name === draw);
-};
+const behaviorOf = object => data.behaviors.find(b => b.name === object.behavior);
+// An object without its own draw method uses its behavior's
+const drawMethodOf = object => data.draw_methods.find(d => d.name === (object.draw ?? behaviorOf(object)?.draw));
+// Normal enemies are drawn through the draw table with any method, the others by their own code
+const drawFixed = behavior => behavior && !behavior.normal && behavior.draw !== undefined;
+const drawUsed = behavior => behavior && (behavior.normal || behavior.draw !== undefined);
 
-// Picking a behavior gives the object the states its draw method has
+// Picking a behavior sets its vanilla flags. The look stays, unless the behavior's own code needs another draw method.
 function behaviorSelect(object) {
   const choices = data.behaviors.filter(b => b.fixed_id === undefined || b.fixed_id === object.id);
   const select = el("select", { onchange: () => { setBehavior(object, select.value); check(); draw(); } },
     ...(choices.some(b => b.name === object.behavior) ? [] : [el("option", { value: "", textContent: "Choose" })]),
     ...choices.map(b => el("option", { value: b.name, textContent: title(b.name) })));
   select.value = object.behavior ?? "";
-  const behavior = data.behaviors.find(b => b.name === object.behavior);
-  const code = behavior && [`init ${behavior.init}`, ...(behavior.run ? [`run ${behavior.run}`] : []), `update ${behavior.update}`,
-    ...(behavior.draw ? [`draw ${drawMethodOf(object).label}`] : [])].join(", ");
+  const behavior = behaviorOf(object);
+  const code = behavior && [`init ${behavior.init}`, ...(behavior.run ? [`run ${behavior.run}`] : []), `update ${behavior.update}`].join(", ");
   const help = behavior && el("div", { className: "help", textContent: [behavior.description, code].filter(Boolean).join(". ") });
   return el("div", {}, select, help);
 }
 
 function setBehavior(object, name) {
+  // A draw method the old behavior forced wasn't the user's choice
+  const forced = drawFixed(behaviorOf(object));
   object.behavior = name;
+  const behavior = behaviorOf(object);
+  object.flags = [...behavior.flags ?? []];
+  if (drawFixed(behavior) || behavior.normal && (forced || !object.draw)) setDraw(object, behavior.draw);
+  // Objects drawn with states are previewed with their first state
+  if (drawUsed(behavior) && drawMethodOf(object)) delete object.preview;
+}
+
+function drawSelect(object) {
+  const behavior = behaviorOf(object);
+  const fixed = drawFixed(behavior);
+  const select = el("select", { disabled: fixed, onchange: () => { setDraw(object, select.value); check(); draw(); } },
+    ...(behavior?.normal ? [] : [el("option", { value: "", textContent: "None" })]),
+    ...data.draw_methods.map(d => el("option", { value: d.name, textContent: title(d.name) })));
+  select.value = drawMethodOf(object)?.name ?? "";
+  const note = fixed ? `The ${title(behavior.name).toLowerCase()} code draws with this`
+    : !drawUsed(behavior) && drawMethodOf(object) ? "Not used: this behavior draws nothing. Kept for switching back to a behavior that draws"
+    : drawMethodOf(object)?.label;
+  return el("div", {}, select, note ? el("div", { className: "help", textContent: note }) : null);
+}
+
+// States left behind by a draw method switch this session, so switching back brings them back
+const stashedStates = new WeakMap();
+
+function setDraw(object, name) {
+  const old = drawMethodOf(object);
+  if (old && object.states) stashedStates.set(object, { ...stashedStates.get(object), [old.name]: object.states });
+  if (!name) { delete object.draw; delete object.states; return; }
+  object.draw = name;
   const draw = drawMethodOf(object);
-  if (!draw) { delete object.states; return; }
+  const own = old === draw ? object.states : stashedStates.get(object)?.[name] ?? object.states;
   // States with the same name keep their frames, the others start as another object drawn the same way
   const model = data.objects.find(o => o !== object && o.states && drawMethodOf(o) === draw)?.states ?? {};
+  // When no other object is drawn this way, guess from the metasprites named after the draw method
+  // rather than leave every frame blank
+  const named = data.metasprites.filter(m => m.object === draw.name && m.frame);
+  const group = named.length ? named : data.metasprites.filter(m => m.object && m.frame && draw.name.startsWith(m.object));
+  const guess = state => {
+    const matching = group.filter(m => m.frame.startsWith(state.name.toUpperCase()));
+    const pool = matching.length ? matching : group;
+    return Array.from({ length: state.frames }, (_, i) => pool.length ? metaspriteName(pool[Math.min(i, pool.length - 1)]) : "");
+  };
   object.states = Object.fromEntries(draw.states.map(state => {
-    const own = object.states?.[state.name];
-    const value = structuredClone((own?.frames.length === state.frames ? own : model[state.name])
-      ?? { frames: Array(state.frames).fill("") });
+    const mine = own?.[state.name];
+    const value = structuredClone((mine?.frames.length === state.frames ? mine : model[state.name]) ?? { frames: guess(state) });
     if (state.animated) value.cycle ??= 16; else delete value.cycle;
     return [state.name, value];
   }));
@@ -458,7 +498,8 @@ function objectEditor(s, value) {
   if (missing.length) {
     box.append(row("add field", {}, el("div", { className: "inline" }, ...missing.map(([key, child]) =>
       button("+ " + (child.title ?? title(key)), () => {
-        value[key] = key === "sprites" ? [newSprite([])] : makeDefault(child, schema);
+        if (key === "draw") setDraw(value, data.draw_methods[0].name);
+        else value[key] = key === "sprites" ? [newSprite([])] : makeDefault(child, schema);
         check(); draw();
       }, { className: "small", title: child.description ?? "" })))));
   }
@@ -498,7 +539,7 @@ function arrayEditor(s, parent, key) {
 
   // Flag lists show one checkbox per choice
   if (s.uniqueItems && items.enum) {
-    return el("div", { className: "inline" }, ...items.enum.map(choice => el("label", { className: "item" },
+    return el("div", { className: "inline" }, ...items.enum.map((choice, i) => el("label", { className: "item", title: items["x-enum-labels"]?.[i] ?? "" },
       el("input", { type: "checkbox", checked: list.includes(choice), onchange: e => {
         parent[key] = e.target.checked ? [...parent[key], choice] : parent[key].filter(v => v !== choice);
         redraw();

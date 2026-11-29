@@ -212,16 +212,13 @@ HammerXSpdData:
 
 ;--------------------------------
 .proc RunRetainerObj
+  ldy #STATE_RETAINER_PEACH
   lda WorldNumber
   cmp #FINAL_WORLD
-  bcs AfterWorld7
-    ldy #METASPRITE_TOAD_STANDING
-    bne WriteMetasprite
-AfterWorld7:
-  ldy #METASPRITE_PEACH_STANDING
+  bcs WriteMetasprite
+    ldy #STATE_RETAINER_TOAD
 WriteMetasprite:
-  tya
-  sta EnemyMetasprite,x
+  jsr SetStateFrame
   lda Enemy_State,x
   and #%00100000
   beq Exit
@@ -853,22 +850,21 @@ ProcessBowserHalf:
   lsr
   bcs BowserFront
     ; Drawing bowsers rear
-    ldy #METASPRITE_BOWSER_REAR_WALK_1
+    ldy #STATE_BOWSER_REAR_WALK_1
     ; branch if d0 not set (control's bowser's feet)
     lda BowserBodyControls
     and #1
     beq WriteMetasprite
-      ldy #METASPRITE_BOWSER_REAR_WALK_2
-      bne WriteMetasprite ; unconditional
+      ldy #STATE_BOWSER_REAR_WALK_2
+      jmp WriteMetasprite
 BowserFront:
-    ldy #METASPRITE_BOWSER_FRONT_MOUTH_OPEN
+    ldy #STATE_BOWSER_MOUTH_OPEN
     ;branch if d7 not set (control's bowser's mouth)
     lda BowserBodyControls
     bpl WriteMetasprite
-      ldy #METASPRITE_BOWSER_FRONT_MOUTH_CLOSED
+      ldy #STATE_BOWSER_MOUTH_CLOSED
 WriteMetasprite:
-  tya
-  sta EnemyMetasprite,x
+  jsr SetStateFrame
   lda Enemy_State,x
   and #%00100000
   beq BowserNotDefeated
@@ -930,9 +926,8 @@ ExFlmeD: rts                        ;leave
     lda #OAM_FLIP_V
     sta Enemy_SprAttrib,x
   :
-  lda #METASPRITE_BOWSER_FLAME
-  sta EnemyMetasprite,x
-  rts
+  ldy #STATE_BOWSER_FLAME_FLYING
+  jmp SetStateFrame
 .endproc
 
 ;--------------------------------
@@ -2082,8 +2077,9 @@ SetupExpl:
 ;      ldy Enemy_SprDataOffset,x   ;get OAM data offset
   ; AllocSpr 4
   ldy ExplosionGfxCounter,x   ;get explosion graphics counter
-  lda ExplosionTiles,y        ;get tile number using offset
-  sta EnemyMetasprite,x
+  lda FireworksStates,y
+  tay
+  jsr SetStateFrame
   ; prevent rotation of the fireball from bleeding into the explosion
   lda #0
   sta Enemy_SprAttrib,x
@@ -2098,6 +2094,9 @@ FireworksSoundScore:
   lda #$05               ;set part of score modifier for 500 points
   sta DigitModifier+PlayerScoreLastIndex-1
   jmp EndAreaPoints     ;jump to award points accordingly then leave
+
+FireworksStates:
+  .byte STATE_FIREWORKS_BURST_1, STATE_FIREWORKS_BURST_2, STATE_FIREWORKS_BURST_3
 
 ;--------------------------------
 
@@ -2217,8 +2216,8 @@ DrawStarFlag:
 ;     bpl DSFLoop                ;do this until all sprites are done
 ;   UpdateOAMPosition
 ;   ldx ObjectOffset           ;get enemy object offset and leave
-  lda #METASPRITE_MISC_STAR_FLAG
-  sta EnemyMetasprite,x
+  ldy #STATE_STAR_FLAG_FLAG
+  jsr SetStateFrame
   lda #OAM_BACKGROUND_PRIORTY
   sta Enemy_SprAttrib,x
   lda #1
@@ -2303,16 +2302,16 @@ Jumpspring_Y_PosData:
 
 .proc DrawJumpSpring
   ldy JumpspringAnimCtrl
-  lda JumpspringFrameOffsets,y
-  sta EnemyMetasprite,x
-  rts
+  lda JumpspringStates,y
+  tay
+  jmp SetStateFrame
 
-JumpspringFrameOffsets:
-  .byte METASPRITE_JUMPSPRING_FRAME_1
-  .byte METASPRITE_JUMPSPRING_FRAME_2
-  .byte METASPRITE_JUMPSPRING_FRAME_3
-  .byte METASPRITE_JUMPSPRING_FRAME_2
-  .byte METASPRITE_JUMPSPRING_FRAME_1
+JumpspringStates:
+  .byte STATE_JUMPSPRING_EXTENDED
+  .byte STATE_JUMPSPRING_HALF
+  .byte STATE_JUMPSPRING_COMPRESSED
+  .byte STATE_JUMPSPRING_HALF
+  .byte STATE_JUMPSPRING_EXTENDED
 .endproc
 
 ;--------------------------------
