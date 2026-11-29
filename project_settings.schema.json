@@ -52,6 +52,10 @@
       "maximum": 255,
       "description": "Id of an existing metatile"
     },
+    "objectFlag": {
+      "enum": ["low_stomp", "walker", "demote", "fireproof", "squish", "fireball_pass", "ledge_turn"],
+      "x-enum-labels": ["Low stomp: stomped with no height check, a stomp makes a shell", "Walker: lands on blocks, turns at bumps", "Demote: a shell, fireball or star turns it into a koopa", "Fireproof: fireballs don't hurt it", "Squish: flattened when stomped (goomba)", "Fireball pass: fireballs pass through it", "Ledge turn: turns around at ledges"]
+    },
     "metaspriteRef": {
       "type": "string",
       "format": "metasprite-ref",
@@ -838,7 +842,7 @@
     },
     "draw_methods": {
       "type": "array",
-      "description": "Enemy draw routines (src/sprite_render.s). Each picks one of its states, and the object settings say which metasprites that state shows. To add one, write the routine with SetStateFrame / SetAnimatedStateFrame and list it here",
+      "description": "",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -897,7 +901,7 @@
     },
     "behaviors": {
       "type": "array",
-      "description": "The code an object runs. Ids below $15 are normal enemies: RunNormalEnemies does the collisions, calls update for movement and draws with the draw method. The others only call update",
+      "description": "The code that objects will run",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -919,32 +923,32 @@
           "update": {
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-            "description": "Routine run every frame. For normal enemies and behaviors with a run routine, the movement code that RunNormalEnemies / run calls through EnemyMovementSubs. For the others, everything"
+            "description": "Routine that runs for the object every frame"
           },
           "normal": {
             "type": "boolean",
-            "description": "Normal enemy: run by RunNormalEnemies (draw, collisions, movement) and given OBJFLAG_NORMAL. Works at any id"
+            "description": "Uses a common handler for most enemies."
           },
           "run": {
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-            "description": "Routine run every frame that calls update through EnemyMovementSubs (RunLargePlatform). Not for normal enemies"
+            "description": "Routine the runs each frame for objects that are not normal like platforms"
           },
           "draw": {
             "type": "string",
-            "description": "Name of a draw method. Required for normal enemies, not allowed for the others"
+            "description": "Method that draws the frame based on the current state"
           },
           "flags": {
             "type": "array",
             "uniqueItems": true,
-            "description": "OBJFLAG_<FLAG> bits set in ObjectFlags for objects with this behavior. See generateObjects in src/project_settings.js for what each one means",
+            "description": "Sets options for the behavior",
             "items": {
-              "enum": ["low_stomp", "walker", "demote", "fireproof", "squish", "fireball_pass", "ledge_turn"]
+              "$ref": "#/$defs/objectFlag"
             }
           },
           "fixed_id": {
             "type": "integer",
-            "description": "The only id that works, because the code checks for it"
+            "description": "Hardcoded ID that the code checks for"
           },
           "description": {
             "type": "string"
@@ -990,7 +994,20 @@
           "behavior": {
             "type": "string",
             "format": "object-behavior",
-            "description": "The init, update and draw code"
+            "description": "The init and update code"
+          },
+          "flags": {
+            "type": "array",
+            "uniqueItems": true,
+            "description": "Options that control the behaviors",
+            "items": {
+              "$ref": "#/$defs/objectFlag"
+            }
+          },
+          "draw": {
+            "type": "string",
+            "format": "object-draw",
+            "description": "The draw method, which gives the object its states. Default: the behavior's"
           },
           "states": {
             "type": "object",
@@ -998,11 +1015,11 @@
             "additionalProperties": {
               "$ref": "#/$defs/objectState"
             },
-            "description": "The metasprites for each state of the behavior's draw method"
+            "description": "The metasprites for each state of the draw method"
           },
           "preview": {
             "$ref": "#/$defs/metaspriteRef",
-            "description": "Tools only: the frame objects without states are shown with"
+            "description": "Only used by the LDtk editor to draw a pic of it"
           }
         }
       },

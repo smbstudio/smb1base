@@ -239,7 +239,7 @@ function generateBuildOptions(a, build) {
 function generateObjects(a, settings) {
   // Vanilla init and run table sizes. Unused ids are padded up to these so that a stray id still lands on a stub.
   const INIT_COUNT = 0x37, RUN_COUNT = 0x36;
-  // ObjectFlags bits, set by a behavior's "flags" (lower case names). Bit 0 has to stay normal: some checks lsr it
+  // ObjectFlags bits, set by an object's "flags" (lower case names). Bit 0 has to stay normal: some checks lsr it
   // into the carry. Each flag answers what vanilla asked with an id or id range compare:
   //   low_stomp     - stomped with no height check, and a stomp makes a shell instead of demoting (vanilla id < 7 / < 9)
   //   walker        - lands on blocks and turns around on bumps (vanilla id < 7, spiny, jumping paratroopa, power-up)
@@ -281,6 +281,14 @@ function generateObjects(a, settings) {
   });
 
   const behaviors = new Map(), bits = new Map();
+  const checkFlags = (flags, fail) => {
+    if (!Array.isArray(flags)) fail("flags must be an array");
+    for (const flag of flags) {
+      if (flag === "normal" || flag !== String(flag).toLowerCase() || !Object.hasOwn(FLAGS, String(flag).toUpperCase())) fail(`unknown flag ${JSON.stringify(flag)}`);
+    }
+    if (new Set(flags).size !== flags.length) fail("duplicate flag");
+    return flags.reduce((sum, flag) => sum | FLAGS[flag.toUpperCase()], 0);
+  };
   list("behaviors", "behaviors").forEach((behavior, index) => {
     const fail = message => { throw new Error(`project_settings.json behavior ${index + 1} (${behavior?.name}): ${message}`); };
     if (!/^[a-z][a-z0-9_]*$/.test(behavior?.name ?? "")) fail("name must be a lower case identifier");
@@ -290,20 +298,23 @@ function generateObjects(a, settings) {
     if (behavior.run !== undefined && (!isName(behavior.run) || behavior.normal)) {
       fail("run must be an asm routine name, and normal enemies always run RunNormalEnemies");
     }
-    // RunNormalEnemies is the only caller of the draw methods
-    if (!behavior.draw !== !behavior.normal) fail("normal enemies need a draw method, and only they can have one");
+    // Normal enemies are drawn through the draw table, with any draw method: theirs is the default for new objects.
+    // Other behaviors may name the draw method their update code calls, which their objects then have to use
+    if (behavior.normal && !behavior.draw) fail("normal enemies need a default draw method");
     if (behavior.draw !== undefined && !draws.has(behavior.draw)) fail(`unknown draw method ${JSON.stringify(behavior.draw)}`);
     if (behavior.fixed_id !== undefined && !Number.isInteger(behavior.fixed_id)) fail("fixed_id must be an integer");
-    const flags = behavior.flags ?? [];
-    if (!Array.isArray(flags)) fail("flags must be an array");
-    for (const flag of flags) {
-      if (flag === "normal" || flag !== String(flag).toLowerCase() || !Object.hasOwn(FLAGS, String(flag).toUpperCase())) fail(`unknown flag ${JSON.stringify(flag)}`);
-    }
-    if (new Set(flags).size !== flags.length) fail("duplicate flag");
-    bits.set(behavior.name, flags.reduce((sum, flag) => sum | FLAGS[flag.toUpperCase()], behavior.normal ? FLAGS.NORMAL : 0));
+    // The defaults for objects that don't list their own
+    checkFlags(behavior.flags ?? [], fail);
     behaviors.set(behavior.name, behavior);
   });
 
+  // An object without its own draw method uses its behavior's
+  const drawOf = object => draws.get(object.draw ?? behaviors.get(object.behavior).draw);
+  // The draw method the game uses for the object, if any
+  const usedDraw = object => {
+    const behavior = behaviors.get(object.behavior);
+    return behavior.normal || behavior.draw ? drawOf(object) : undefined;
+  };
   const names = new Set();
   const byId = new Map();
   list("objects", "entries").forEach((object, index) => {
@@ -331,11 +342,21 @@ function generateObjects(a, settings) {
     if (behavior.fixed_id !== undefined && behavior.fixed_id !== object.id) {
       fail(`behavior ${behavior.name} only works with id $${behavior.fixed_id.toString(16)}: its code checks for that id`);
     }
+    bits.set(object.id, checkFlags(object.flags ?? behavior.flags ?? [], fail) | (behavior.normal ? FLAGS.NORMAL : 0));
+
+    // The draw method belongs to the object, so changing the behavior keeps the object's look. A behavior that
+    // draws nothing leaves the object's draw method and states unused, kept for switching back
+    if (object.draw !== undefined && !draws.has(object.draw)) fail(`unknown draw method ${JSON.stringify(object.draw)}`);
+    if (!behavior.normal && behavior.draw && object.draw !== undefined && object.draw !== behavior.draw) {
+      fail(`behavior ${behavior.name} draws with ${behavior.draw} from its own code, so the object has to use that draw method`);
+    }
+    const draw = drawOf(object);
+    if (draw && usedDraw(object) && object.preview !== undefined) fail("preview is only for objects that aren't drawn with states, the others show their first state");
     // Checked against the metasprites in generateMetasprites
-    const states = behavior.draw ? draws.get(behavior.draw).states : [];
+    const states = draw ? draw.states : [];
     const given = object.states ?? {};
     for (const key of Object.keys(given)) {
-      if (!states.some(s => s.name === key)) fail(`state ${key} is not drawn by behavior ${behavior.name}`);
+      if (!states.some(s => s.name === key)) fail(`state ${key} is not drawn by ${draw ? `draw method ${draw.name}` : "any draw method"}`);
     }
     for (const state of states) {
       const value = given[state.name];
@@ -350,11 +371,7 @@ function generateObjects(a, settings) {
 
   const label = sym => ({ op: "sym", sym });
   const ids = (from, to) => Array.from({ length: to - from }, (_, i) => byId.get(from + i));
-  const routine = (object, field, fallback) => {
-    const behavior = object && behaviors.get(object.behavior);
-    if (field === "draw") return behavior?.draw ? draws.get(behavior.draw).label : fallback;
-    return behavior?.[field] ?? fallback;
-  };
+  const routine = (object, field, fallback) => (object && behaviors.get(object.behavior))?.[field] ?? fallback;
   const behaviorOf = object => object && behaviors.get(object.behavior);
   const count = Math.max(...byId.keys()) + 1;
   return {
@@ -369,11 +386,12 @@ function generateObjects(a, settings) {
       const behavior = behaviorOf(o);
       return label(behavior?.normal || behavior?.run ? behavior.update : "NoMoveCode");
     }),
-    draw: ids(0, count).map(o => label(routine(o, "draw", "Noop"))),
+    draw: ids(0, count).map(o => label(behaviorOf(o)?.normal ? drawOf(o).label : "Noop")),
     // OR'd into the sprite attributes by RunNormalEnemies before drawing
     palettes: ids(0, count).map(o => o?.palette ?? 0),
-    flags: ids(0, Math.max(INIT_COUNT, count)).map(o => o ? bits.get(o.behavior) : 0),
-    normal: ids(0, count).map(o => o && draws.get(behaviorOf(o).draw)),
+    flags: ids(0, Math.max(INIT_COUNT, count)).map(o => o ? bits.get(o.id) : 0),
+    // The draw method of each object the game draws with states
+    stated: ids(0, count).map(o => o && usedDraw(o)),
   };
 }
 
@@ -385,12 +403,12 @@ function emitJumpTable(a, entries) {
   }
 }
 
-// Emits the frame tables of the normal enemies (indexed by id) into the current segment.
+// Emits the frame tables of the objects with states (indexed by id) into the current segment.
 // Each object has a run of metasprites in ObjectFrames, its draw method's states in order (STATE_* is the offset),
 // and ObjectAnimMask holds the FrameCounter bit that switches to the second frame of each animated state.
 function emitObjectFrames(a, objects, metasprites) {
   const frames = [], masks = [], starts = [];
-  objects.normal.forEach((draw, id) => {
+  objects.stated.forEach((draw, id) => {
     starts.push(frames.length);
     if (!draw) return;
     const object = metasprites.objectsById.get(id);
@@ -402,7 +420,7 @@ function emitObjectFrames(a, objects, metasprites) {
       });
     }
   });
-  if (frames.length > 256) throw new Error("project_settings.json objects: more than 256 enemy frames in total");
+  if (frames.length > 256) throw new Error("project_settings.json objects: more than 256 state frames in total");
   a.label("ObjectFrameStart");
   a.byte(starts);
   a.label("ObjectFrames");

@@ -154,32 +154,26 @@ WriteMetasprite:
 ;-------------------------------------------------------------------------------------
 
 DrawLargePlatform:
+  ldx ObjectOffset            ;get enemy object buffer offset
   ldy AreaType
   cpy #$03                    ;check for castle-type level
   beq ShrinkPlatform
     ldy SecondaryHardMode       ;check for secondary hard mode flag set
     bne ShrinkPlatform          ;branch if its hardmode
-      ldy #METASPRITE_PLATFORM_GIRDER_LARGE
-      ldx CloudTypeOverride
+      ldy #STATE_LARGE_PLATFORM_GIRDER_LARGE
+      lda CloudTypeOverride
       beq ProcessTiles      ;if cloud level override flag not set, use
-        ldy #METASPRITE_PLATFORM_CLOUD_LARGE
-        bne ProcessTiles
+        ldy #STATE_LARGE_PLATFORM_CLOUD_LARGE
+        jmp ProcessTiles
 ShrinkPlatform:
-  ldy #METASPRITE_PLATFORM_GIRDER_SMALL
-  ldx CloudTypeOverride
+  ldy #STATE_LARGE_PLATFORM_GIRDER_SMALL
+  lda CloudTypeOverride
   beq ProcessTiles      ;if cloud level override flag not set, use
-    ldy #METASPRITE_PLATFORM_CLOUD_SMALL
+    ldy #STATE_LARGE_PLATFORM_CLOUD_SMALL
 ProcessTiles:
-  ldx ObjectOffset            ;get enemy object buffer offset
-  ; Alternate frames for the girder for sprite shuffling
-  lda FrameCounter
-  and #1
-  sta R2
-  tya
-  clc
-  adc R2
-  sta EnemyMetasprite,x
-  rts
+  ; Alternate frames every frame for sprite shuffling
+  lda #0
+  jmp SetAnimatedStateFrame
 
 ;-------------------------------------------------------------------------------------
 
@@ -238,16 +232,16 @@ JumpingCoinTiles:
     ora R2
     sta Enemy_SprAttrib,x
 SkipPaletteCycle:
-  lda PowerUpGfxTable,y
-  sta EnemyMetasprite,x
-Exit:
+  lda PowerUpStates,y
+  tay
+  jsr SetStateFrame
   jmp SprObjectOffscrChk
 
-PowerUpGfxTable:
-  .byte METASPRITE_POWERUP_MUSHROOM
-  .byte METASPRITE_POWERUP_FIREFLOWER
-  .byte METASPRITE_POWERUP_STAR
-  .byte METASPRITE_POWERUP_1UP
+PowerUpStates:
+  .byte STATE_POWERUP_MUSHROOM
+  .byte STATE_POWERUP_FIRE_FLOWER
+  .byte STATE_POWERUP_STAR
+  .byte STATE_POWERUP_ONE_UP
 .endproc
 
 .proc EnemyGraphicsEngine
@@ -837,8 +831,8 @@ ExSPl: ldx ObjectOffset            ;get enemy object offset and leave
 
 
 .proc FlagpoleGfxHandler
-  lda #METASPRITE_MISC_FLAGPOLE_FLAG
-  sta EnemyMetasprite,x
+  ldy #STATE_FLAGPOLE_FLAG_FLAG
+  jsr SetStateFrame
 
   lda FlagpoleCollisionYPos
   beq FlagpoleGfxHandlerExit
