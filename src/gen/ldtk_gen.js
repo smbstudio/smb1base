@@ -54,12 +54,16 @@ const LDTK_OBJECTS_TILESET_UID = 1000010;
 const LDTK_OBJECTS_TILESET_WIDTH = 256;
 const SPR_FLIP_H = 0x40, SPR_FLIP_V = 0x80;
 
+// The name references use, matching generateMetasprites: frame "Walking 1" of KOOPA is KOOPA_WALKING_1
+const ldtkMetaspriteName = m => m.frame === undefined ? m.object
+  : `${m.object}_${m.frame.trim().toUpperCase().replace(/[\s_]+/g, "_")}`;
+
 // The sprites of an object's first frame, the same layout src/metasprite.s builds (the unmirrored data).
 // x/y are relative to the object's 16x16 entity box, whose top left is the object position + (0, 8): where a
 // 1x2 metasprite with no offset draws.
 function ldtkObjectSprites(json, object) {
   if (!object.frames.length) return null;
-  const byName = new Map(json.metasprites.map(m => [m.frame === undefined ? m.object : `${m.object}_${m.frame}`, m]));
+  const byName = new Map(json.metasprites.map(m => [ldtkMetaspriteName(m), m]));
   let entry = byName.get(object.frames[0]);
   while (entry.duplicate) entry = byName.get(entry.duplicate);
   const defaults = json.object_defaults[entry.object] ?? {};
@@ -70,6 +74,7 @@ function ldtkObjectSprites(json, object) {
     tile: ldtkHex(s.tile), vram: s.vram ?? get("vram", 0), x: s.x + xOff, y: s.y + yOff,
     attr: (s.flip_h ? SPR_FLIP_H : 0) | (s.flip_v ? SPR_FLIP_V : 0),
     palette: s.force_palette ?? palette,
+    chr: get("chr", "enemies"),
   }));
 }
 
@@ -230,11 +235,9 @@ function ldtkRenderObjects(png, ctx, chr) {
     castle: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x400, 0x800)],
     castle_end: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x800, 0xc00)],
   };
-  const objects = ctx.objectsJson.objects;
   for (const [name, image] of layout) {
-    const chrSet = objects.find(o => o.name === name).chr;
     for (const s of image.sprites) {
-      const page = pages[chrSet][s.vram];
+      const page = pages[s.chr]?.[s.vram];
       if (!page) throw new Error(`object ${name}: vram ${s.vram} has no CHR the editor can draw`);
       // 8x16 sprites: the even tile on top, a vertical flip swaps the halves too
       const halves = [s.tile & 0x3e, (s.tile & 0x3e) + 1];

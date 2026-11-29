@@ -26,6 +26,10 @@ const title = key => {
   const words = String(key).replaceAll("_", " ").toLowerCase();
   return words[0].toUpperCase() + words.slice(1);
 };
+// Metasprite names are SCREAM_CASE in the file, this is only how they are shown
+const spriteLabel = name => String(name).toLowerCase().replaceAll("_", " ").replace(/(^| )\w/g, c => c.toUpperCase());
+// Lets a filter match whether it was typed with spaces or underscores
+const matchesName = (name, text) => spriteLabel(name).toLowerCase().includes(spriteLabel(text).toLowerCase());
 const dirty = () => data !== undefined && JSON.stringify(data) !== JSON.stringify(parseSpans(text).value);
 
 async function ask(heading, message) {
@@ -71,15 +75,6 @@ function check() {
 
 // ---- Form ----
 
-// Names offered as suggestions for fields that refer to something else in the file
-function suggestions(format) {
-  const unique = list => [...new Set(list.filter(x => typeof x === "string"))].sort();
-  const sources = {
-    "object-default-ref": () => [...Object.keys(data.object_defaults), ...data.metasprites.map(m => m.object)],
-  };
-  return sources[format] && unique(sources[format]());
-}
-
 function colorButton(value, onclick) {
   const [r, g, b] = nesColor(value);
   const light = r * 3 + g * 6 + b > 1280;
@@ -102,10 +97,19 @@ function pickColor(anchor, value, set) {
 }
 
 const SPRITE_VRAM_MMC5_ONLY = [4, 6, 7];
+const SPRITE_VRAM_MOUSE = 5;
 
-// The windows that can be chosen. current stays listed even if the mapper can't use it.
+// The windows that can be chosen. current stays listed even if the build can't use it.
 const vramSlots = current => [0, 1, 2, 3, 4, 5, 6, 7].filter(v => v === current ||
-  data.build.general.mapper === "mmc5" || !SPRITE_VRAM_MMC5_ONLY.includes(v));
+  (v !== SPRITE_VRAM_MOUSE || data.build.mouse.mouse_support) &&
+  (data.build.general.mapper === "mmc5" || !SPRITE_VRAM_MMC5_ONLY.includes(v)));
+
+// Whether a metasprite draws from the mouse CHR while mouse support is off
+function needsMouse(entry) {
+  const vram = entry.vram ?? data.object_defaults[entry.object]?.vram;
+  return !data.build.mouse.mouse_support &&
+    [vram, ...(entry.sprites ?? []).map(s => s.vram)].includes(SPRITE_VRAM_MOUSE);
+}
 
 // The part of the CHR files found in a sprite window
 function pageName(vram, bank, chrSet) {
@@ -114,32 +118,39 @@ function pageName(vram, bank, chrSet) {
   return `${file}.chr ${hex(page * 0x400)}-${hex(page * 0x400 + 0x3ff)}`;
 }
 
-// One dropdown for the "vram" and "bank" of a metasprite or of an object's defaults
+// One dropdown for the "vram", "bank" and "chr" of a metasprite or of an object's defaults
 function vramSelect(value) {
   const object = value.object ?? Object.keys(data.object_defaults).find(k => data.object_defaults[k] === value);
   const base = value.object === undefined ? {} : data.object_defaults[object] ?? {};
-  const unset = value.vram === undefined && value.bank === undefined;
+  const unset = value.vram === undefined && value.bank === undefined && value.chr === undefined;
   const vram = value.vram ?? base.vram ?? 0;
   const bank = value.bank ?? base.bank;
   const chrSet = chrSetOf({ ...value, object });
-  const choice = (v, b) => ({ vram: v, bank: b,
-    label: `vram ${v}: ${v === 0 && b === undefined ? "current player bank" : (v === 0 ? (MARIO_BANK_LABELS[MARIO_BANKS.indexOf(b)] ?? b) + ", " : "") + pageName(v, b, chrSet)}` });
-  const choices = vramSlots(vram).flatMap(v => v ? [choice(v)] : [
+  const baseChr = base.chr ?? "enemies";
+  // Only windows 2 and 3 have a choice of sheet
+  const sheets = v => v === 2 ? ["enemies", "castle"] : v === 3 ? ["enemies", "castle", "castle_end"] : [undefined];
+  const choice = (v, b, c) => {
+    const page = v === 0 && b === undefined ? "current player bank"
+      : (v === 0 ? (MARIO_BANK_LABELS[MARIO_BANKS.indexOf(b)] ?? b) + ", " : "") + pageName(v, b, c);
+    return { vram: v, bank: b, chr: c, label: `vram ${v}: ${page}${v === 3 && c === "castle_end" ? " (after Bowser)" : ""}` };
+  };
+  const choices = vramSlots(vram).flatMap(v => v ? sheets(v).map(c => choice(v, undefined, c)) : [
     // Player objects always load a bank, others draw with whichever one is loaded
     ...(data.object_defaults[object]?.bank === undefined ? [choice(0)] : []),
     ...MARIO_BANKS.map(b => choice(0, b)),
   ]);
   // The bank only matters for the player in window 0
-  const matches = c => c.vram === vram && (vram !== 0 || c.bank === bank);
-  if (!choices.some(matches)) choices.push(choice(vram, bank));
+  const matches = c => c.vram === vram && (vram !== 0 || c.bank === bank) && (c.chr === undefined || c.chr === chrSet);
+  if (!choices.some(matches)) choices.push(choice(vram, bank, chrSet));
   const fallback = value.object === undefined ? "Not set"
-    : `Object default (${choice(base.vram ?? 0, base.bank).label})`;
+    : `Object default (${choice(base.vram ?? 0, base.bank, baseChr).label})`;
   const select = el("select", { onchange: () => {
     const picked = choices[select.selectedIndex - 1];
     // Leave out what the object defaults already provide. Kept keys stay where they are in the file.
     const put = (key, wanted) => { if (wanted === undefined) delete value[key]; else value[key] = wanted; };
     put("vram", picked && (value.object === undefined || picked.vram !== (base.vram ?? 0)) ? picked.vram : undefined);
     put("bank", picked && picked.bank !== base.bank ? picked.bank : undefined);
+    put("chr", picked?.chr !== undefined && picked.chr !== baseChr ? picked.chr : undefined);
     check(); draw();
   } }, el("option", { textContent: fallback }), ...choices.map(c => el("option", { textContent: c.label })));
   select.selectedIndex = unset ? 0 : choices.findIndex(matches) + 1;
@@ -215,16 +226,16 @@ function pickBgTile(anchor, metatile, key) {
 function pickMetasprite(anchor, current, entries, object, pick) {
   $("picker")?.remove();
   const grid = el("div", { className: "sprites-grid" });
-  const choices = entries.filter(m => m.sprites || m.duplicate).map(m => {
+  const choices = entries.filter(m => (m.sprites || m.duplicate) && !needsMouse(m)).map(m => {
     const name = metaspriteName(m);
-    const choice = button("", () => { $("picker").remove(); pick(name); }, { className: "sprite-choice", title: name });
-    choice.append(preview(2, () => metaspriteImage(name, object)), el("span", { textContent: name }));
+    const choice = button("", () => { $("picker").remove(); pick(name); }, { className: "sprite-choice", title: spriteLabel(name) });
+    choice.append(preview(2, () => metaspriteImage(name, object)), el("span", { textContent: spriteLabel(name) }));
     if (name === current) choice.classList.add("current");
     return choice;
   });
   const filter = el("input", { type: "search", className: "filter", placeholder: "Filter by name" });
   filter.oninput = () => {
-    for (const c of choices) c.hidden = !c.title.toLowerCase().includes(filter.value.toLowerCase());
+    for (const c of choices) c.hidden = !matchesName(c.title, filter.value);
   };
   grid.append(...choices);
   showPicker(anchor, filter, grid);
@@ -290,11 +301,11 @@ function field(rawSchema, parent, key) {
     const object = currentTab === "objects" ? data.objects.find(o => o.frames === parent) : undefined;
     // A duplicate can only reuse a metasprite earlier in the list
     const choices = () => key === "duplicate" ? data.metasprites.slice(0, data.metasprites.indexOf(entry)) : data.metasprites;
-    return tileButton(value || "Choose", () => metaspriteImage(parent[key], object),
+    return tileButton(value ? spriteLabel(value) : "Choose", () => metaspriteImage(parent[key], object),
       anchor => pickMetasprite(anchor, parent[key], choices(), object, name => setAndRedraw(name)), "Choose metasprite");
   }
-  // Only metasprites: other tabs' palettes are for backgrounds or objects
-  if (currentTab === "metasprites" && (key === "palette" || key === "force_palette")) {
+  // Only the tabs with sprite palettes, those of metatiles are for the background
+  if (["metasprites", "objects"].includes(currentTab) && (key === "palette" || key === "force_palette")) {
     return paletteSelect(value, setAndRedraw);
   }
   if (s.anyOf) {
@@ -320,22 +331,17 @@ function field(rawSchema, parent, key) {
     return select;
   }
   const number = s.type === "integer";
-  const input = el("input", { type: number ? "number" : "text", value, spellcheck: false });
+  // Frame names are shown the same way as everywhere else, the build accepts either form
+  const shown = key === "frame" ? spriteLabel(value) : value;
+  const input = el("input", { type: number ? "number" : "text", value: shown, spellcheck: false });
+  if (key === "frame") input.onchange = () => { input.value = spriteLabel(input.value); };
   if (number) Object.assign(input, { min: s.minimum ?? "", max: s.maximum ?? "" });
   if (s.pattern?.startsWith("^\\$")) input.className = "hex";
   const mark = () => input.classList.toggle("invalid", validate(parent[key], s, schema).length > 0);
   input.oninput = () => { set(number && input.value !== "" ? Number(input.value) : input.value); mark(); };
   mark();
   const picture = s.format === "metatile-ref" ? metatilePreview(parent, key) : null;
-  const result = picture ? el("span", { className: "item" }, picture, input) : input;
-  const list = suggestions(s.format);
-  if (!list) return result;
-  const id = "list-" + s.format;
-  $(id)?.remove();
-  document.body.append(el("datalist", { id }, ...list.map(v => el("option", { value: v }))));
-  input.setAttribute("list", id);
-  input.size = 32;
-  return result;
+  return picture ? el("span", { className: "item" }, picture, input) : input;
 }
 
 // The picture shown next to a metatile id
@@ -383,12 +389,12 @@ function objectEditor(s, value) {
   }
 
   const missing = [];
-  // Metasprites and their defaults choose the window and bank together
+  // Metasprites and their defaults choose the window, bank and sheet together
   const paired = "vram" in s.properties && "bank" in s.properties;
-  if (paired) box.append(row("vram", { description: "Sprite VRAM window, and the CHR bank of the player in window 0" },
-    vramSelect(value), null, "VRAM / bank"));
+  if (paired) box.append(row("vram", { description: "Sprite VRAM window and what it shows. The sheet in windows 2-3 is for previews: the game picks it by area type." },
+    vramSelect(value), null, "VRAM / CHR"));
   for (const [key, childSchema] of Object.entries(s.properties)) {
-    if (paired && (key === "vram" || key === "bank")) continue;
+    if (paired && ["vram", "bank", "chr"].includes(key)) continue;
     const child = resolve(childSchema, schema);
     if (!Object.hasOwn(value, key)) { missing.push([key, child]); continue; }
     const optional = !s.required?.includes(key);
@@ -512,7 +518,13 @@ function metaspriteEditor() {
   const defaultsSchema = resolve(schema.properties.object_defaults, schema).additionalProperties;
   const redraw = () => { check(); draw(); };
   const full = list.length >= listSchema.maxItems;
-  const names = [...new Set([...list.map(m => m.object), ...Object.keys(data.object_defaults)])];
+  // The object is the group a metasprite is listed in, so it isn't a field. Only ID 0 has no frame.
+  const { object: _, frame, ...others } = items.properties;
+  const formSchema = entry => entry === list[0] && entry.frame === undefined
+    ? { ...items, properties: others, required: [] }
+    : { ...items, properties: { frame, ...others }, required: ["frame"] };
+  const names = [...new Set([...list.map(m => m.object), ...Object.keys(data.object_defaults)])]
+    .filter(name => !needsMouse({ object: name }) && !list.some(m => m.object === name && needsMouse(m)));
 
   const group = name => {
     // The position in the whole list is the metasprite id, so moves swap places within the group
@@ -541,13 +553,13 @@ function metaspriteEditor() {
         button("Delete", () => { list.splice(i, 1); redraw(); }, { className: "small" }),
       ];
       const picture = scale => preview(scale, () => metaspriteImage(metaspriteName(entry)));
-      return card(entry, entry.frame ?? name, () => {
+      return card(entry, spriteLabel(entry.frame ?? name), () => {
         spriteContext = entry;
-        return el("div", {}, picture(5), objectEditor(items, entry));
+        return el("div", {}, picture(5), objectEditor(formSchema(entry), entry));
       }, tools, picture(2));
     });
     const add = button("+ Add metasprite", () => {
-      const value = { ...makeDefault(items, schema), object: name };
+      const value = { object: name, frame: "" };
       list.splice(indices.length ? indices.at(-1) + 1 : list.length, 0, value);
       open.add(value);
       redraw();
@@ -558,14 +570,14 @@ function metaspriteEditor() {
   const cards = names.map(name => {
     const strip = el("span", { className: "strip" },
       ...list.filter(m => m.object === name).map(m => preview(1, () => metaspriteImage(metaspriteName(m)))));
-    return card(groupKeys[name] ??= {}, name, () => group(name), [], strip);
+    return card(groupKeys[name] ??= {}, spriteLabel(name), () => group(name), [], strip);
   });
 
   const apply = () => {
-    const text = (filters.metasprites ?? "").toLowerCase();
+    const text = filters.metasprites ?? "";
     cards.forEach((c, i) => {
       c.hidden = ![names[i], ...list.filter(m => m.object === names[i]).map(metaspriteName)]
-        .some(n => n.toLowerCase().includes(text));
+        .some(n => matchesName(n, text));
     });
   };
   const filter = el("input", { type: "search", className: "filter", placeholder: "Filter by name", value: filters.metasprites ?? "" });
@@ -574,7 +586,8 @@ function metaspriteEditor() {
 
   const name = el("input", { placeholder: "NEW_OBJECT" });
   const add = button("Add object", () => {
-    if (!name.value || names.includes(name.value)) return;
+    // Hidden groups are not in names, so check the defaults too
+    if (!name.value || names.includes(name.value) || Object.hasOwn(data.object_defaults, name.value)) return;
     data.object_defaults[name.value] = makeDefault(defaultsSchema, schema);
     open.add(groupKeys[name.value] ??= {});
     redraw();
