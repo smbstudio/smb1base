@@ -20,7 +20,7 @@
       "type": "string",
       "format": "nes-color",
       "pattern": "^\\$[0-3][0-9A-Fa-f]$",
-      "description": "NES color $00-$3F. $0D should be avoided."
+      "description": ""
     },
     "palette": {
       "type": "array",
@@ -764,7 +764,8 @@
         "required": [
           "name",
           "background_color",
-          "palette"
+          "tile_palettes",
+          "sprite_palettes"
         ],
         "properties": {
           "name": {
@@ -780,21 +781,11 @@
           "background_color": {
             "$ref": "#/$defs/nesColor"
           },
-          "palette": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "bg",
-              "sprite"
-            ],
-            "properties": {
-              "bg": {
-                "$ref": "#/$defs/paletteSet"
-              },
-              "sprite": {
-                "$ref": "#/$defs/paletteSet"
-              }
-            }
+          "tile_palettes": {
+            "$ref": "#/$defs/paletteSet"
+          },
+          "sprite_palettes": {
+            "$ref": "#/$defs/paletteSet"
           }
         }
       },

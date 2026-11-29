@@ -7,8 +7,13 @@ const open = new WeakSet();   // expanded cards, by value so it survives reorder
 const filters = {};
 const groupKeys = {};         // stands in for the value of a metasprite group card
 let spriteContext;            // the metasprite whose editor is being built
-// Defaults are edited inside their group on the metasprites tab
-const tabOf = key => key === "object_defaults" ? "metasprites" : key;
+const BOWSER_ID = 45;
+// Some settings are edited on another tab, next to what uses them
+const tabOf = ([key, child]) => {
+  if (key === "object_defaults") return "metasprites";
+  if (key !== "palettes") return key;
+  return child === "player" ? "player" : child === "bowser" ? "objects" : "area_types";
+};
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -55,9 +60,9 @@ function check() {
   if (!errors.length) errors = buildErrors(JSON.stringify(data));
   $("errors").replaceChildren(...errors.slice(0, 50).map(e => {
     const where = e.path.join(" > ");
-    return el("li", { textContent: where ? `${where}: ${e.message}` : e.message, onclick: () => e.path.length && showTab(tabOf(e.path[0])) });
+    return el("li", { textContent: where ? `${where}: ${e.message}` : e.message, onclick: () => e.path.length && showTab(tabOf(e.path)) });
   }));
-  for (const tab of $("tabs").children) tab.classList.toggle("bad", errors.some(e => tabOf(e.path[0]) === tab.dataset.key));
+  for (const tab of $("tabs").children) tab.classList.toggle("bad", errors.some(e => tabOf(e.path) === tab.dataset.key));
   repaint();
   const changed = dirty();
   $("save").disabled = !changed || errors.length > 0;
@@ -124,7 +129,8 @@ function field(rawSchema, parent, key) {
   }
   if (s.type === "object") return objectEditor(s, value);
   if (s.type === "array") return arrayEditor(s, parent, key);
-  if (s.readOnly) return el("strong", { textContent: value });
+  // The only read only text is the area type name, which is lowercase in the file
+  if (s.readOnly) return el("strong", { textContent: title(value) });
   if (s.format === "nes-color") {
     const node = colorButton(value, e => { e.stopPropagation(); pickColor(node, parent[key], setAndRedraw); });
     return node;
@@ -271,14 +277,18 @@ function arrayEditor(s, parent, key) {
   }
 
   if (items.type !== "object") {
-    return el("div", { className: "inline" }, ...list.map((_, i) => el("span", { className: "item" },
-      field(s.items, list, i),
-      fixed ? null : button("x", () => { list.splice(i, 1); redraw(); }, { className: "small", title: "Remove" }))), addButton);
+    // The first color of a palette is never edited: sprites treat it as transparent, and the
+    // background shows the global background color there, which has its own field
+    const first = s.format === "nes-palette" ? 1 : 0;
+    return el("div", { className: "inline" }, ...list.slice(first).map((_, i) => el("span", { className: "item" },
+      field(s.items, list, first + i),
+      fixed ? null : button("x", () => { list.splice(first + i, 1); redraw(); }, { className: "small", title: "Remove" }))), addButton);
   }
 
   const label = (v, i) => {
     const parts = (s["x-label"] ?? ["name"]).map(k => v[k]).filter(x => x !== undefined);
-    return parts.length ? parts.join("  ") : `Entry ${i + 1}`;
+    if (!parts.length) return `Entry ${i + 1}`;
+    return key === "area_types" ? title(v.name) : parts.join("  ");
   };
   const cards = list.map((v, i) => {
     const move = to => { list.splice(to, 0, ...list.splice(i, 1)); redraw(); };
@@ -296,7 +306,13 @@ function arrayEditor(s, parent, key) {
     ];
     const build = () => {
       const large = entryPreview(v, 6);
-      return el("div", {}, ...(large ? [large] : []), objectEditor(items, v));
+      const box = el("div", {}, ...(large ? [large] : []), objectEditor(items, v));
+      if (currentTab === "objects" && v.id === BOWSER_ID) {
+        box.append(el("div", { className: "object" }, paletteRow("bowser", "Bowser colors",
+          "Replaces sprite palette 1 once the level reaches the axe.")));
+      }
+      if (currentTab === "area_types" && v.name === "ground") box.append(groundOverrides());
+      return box;
     };
     return card(v, label(v, i), build, tools, entryPreview(v, 2));
   });
@@ -392,6 +408,35 @@ function metaspriteEditor() {
   return el("div", {}, filter, ...cards, el("div", { className: "inline" }, name, add));
 }
 
+// A row editing one entry of "palettes" from outside of its place in the file
+function paletteRow(key, label, help) {
+  const child = resolve(schema.properties.palettes, schema).properties[key];
+  return row(key, { description: help }, field(child, data.palettes, key), null, label);
+}
+
+// Level headers select these in place of the area type's colors (GetBackgroundColor and
+// GetAlternatePalette1). Nothing limits them to ground areas, but vanilla only uses them there.
+function groundOverrides() {
+  // bg_color_ctrl holds one background color for each of the control values 4 to 7
+  const sky = (control, label, help) => row(label,
+    { description: help }, field({ $ref: "#/$defs/nesColor" }, data.palettes.bg_color_ctrl, control - 4), null, label);
+  return section("area_types.overrides", "Level overrides", () => el("div", { className: "object" },
+    paletteRow("mushroom", "Mushroom palette", "Mushroom area style. Replaces background palette 0."),
+    paletteRow("day_snow", "Day snow palette", "Background color control 5. Replaces background palette 0."),
+    sky(5, "Day snow background", "Background color control 5."),
+    paletteRow("night_snow", "Night snow palette", "Background color control 6. Replaces background palette 0."),
+    sky(6, "Night snow background", "Background color control 6."),
+    sky(4, "Control 4 background", "Changes only the background color."),
+    sky(7, "Control 7 background", "Also loads all of the castle palettes.")));
+}
+
+const section = (id, heading, build) => {
+  const node = el("details", { className: "section", open: !filters["closed." + id] },
+    el("summary", { textContent: heading }), build());
+  node.ontoggle = () => { filters["closed." + id] = !node.open; };
+  return node;
+};
+
 function draw() {
   const main = $("content");
   const scroll = main.scrollTop;
@@ -402,14 +447,16 @@ function draw() {
   if (currentTab === "metasprites") {
     body = metaspriteEditor();
   } else if (groups) {
-    body = el("div", {}, ...Object.entries(s.properties).map(([key, child]) => {
-      const section = el("details", { className: "section", open: !filters["closed." + currentTab + key] },
-        el("summary", { textContent: title(key) }), field(child, data[currentTab], key));
-      section.ontoggle = () => { filters["closed." + currentTab + key] = !section.open; };
-      return section;
-    }));
+    body = el("div", {}, ...Object.entries(s.properties).map(([key, child]) =>
+      section(currentTab + key, title(key), () => field(child, data[currentTab], key))));
   } else {
     body = field(schema.properties[currentTab], data, currentTab);
+  }
+  if (currentTab === "player") {
+    const colors = resolve(schema.properties.palettes, schema).properties.player;
+    body.append(section("player.palettes", "Palettes", () => el("div", {},
+      el("div", { className: "help", textContent: "These replace sprite palette 0. Fiery applies to both players." }),
+      field(colors, data.palettes, "player"))));
   }
   const help = s.description ? el("div", { className: "help", textContent: s.description }) : null;
   main.replaceChildren(el("h2", { textContent: title(currentTab) }), ...(help ? [help] : []), body);
@@ -480,10 +527,13 @@ async function load() {
     return;
   }
   $("file").textContent = `${dir}/${FILE}`;
-  const hidden = ["$schema", "version", "object_defaults"];
+  const hidden = ["$schema", "version", "object_defaults", "palettes"];
   const keys = Object.keys(schema.properties).filter(k => !hidden.includes(k) && k in data);
-  $("area").replaceChildren(...data.area_types.map(a => el("option", { textContent: a.name })));
+  $("area").replaceChildren(...data.area_types.map(a => el("option", { value: a.name, textContent: title(a.name) })));
   $("area").value = currentArea().name;
+  $("override").replaceChildren(...[["", { label: "None" }], ...Object.entries(OVERRIDES)]
+    .map(([value, { label }]) => el("option", { value, textContent: label })));
+  $("override").value = previewOverride;
   $("tabs").replaceChildren(...keys.map(key => {
     const tab = button(title(key), () => showTab(key));
     tab.dataset.key = key;
@@ -517,6 +567,7 @@ $("save").onclick = save;
 $("undo").onclick = () => travel("undo");
 $("redo").onclick = () => travel("redo");
 $("area").onchange = e => { previewArea = e.target.value; repaint(); };
+$("override").onchange = e => { previewOverride = e.target.value; repaint(); };
 $("reload").onclick = async () => {
   if (!dirty() || await ask("Unsaved changes", "Discard your changes and reload the file?")) load();
 };

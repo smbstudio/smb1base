@@ -114,7 +114,7 @@ function ldtkBuildContext(settingsText) {
   const areas = json.area_types.map(a => a.name);
   // The 32 bytes of each area's palette, BG then sprites
   const palettes = Object.fromEntries(json.area_types.map(a =>
-    [a.name, [...a.palette.bg, ...a.palette.sprite].flat().map(ldtkHex)]));
+    [a.name, [...a.tile_palettes, ...a.sprite_palettes].flat().map(ldtkHex)]));
   const metatiles = json.metatiles.map(m => ({
     ...m, tiles: { tl: ldtkHex(m.tl), tr: ldtkHex(m.tr), bl: ldtkHex(m.bl), br: ldtkHex(m.br) },
   }));
