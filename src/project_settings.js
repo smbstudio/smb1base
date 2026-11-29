@@ -112,6 +112,7 @@ function generateSettings(a, settingsText) {
     objectMovement: a => emitJumpTable(a, objects.movement),
     objectDraw: a => emitJumpTable(a, objects.draw),
     objectPalettes: a => { a.label("ObjectPalette"); a.byte(objects.palettes); },
+    objectFlags: a => { a.label("ObjectFlags"); a.byte(objects.flags); },
     objectFrames: a => emitObjectFrames(a, objects, metasprites),
   };
 }
@@ -236,11 +237,11 @@ function generateBuildOptions(a, build) {
 
 // Enemy object ids, their behaviors and the frames each state draws. Returns the dispatch and frame tables.
 function generateObjects(a, settings) {
-  // Ids below this run through RunNormalEnemies, which calls the draw method and the movement (update) code.
-  // The ones above have a single update routine that does everything. Matches the checks in src/object.s.
-  const FIRST_SPECIAL_ID = 0x15;
-  // Vanilla dispatch table sizes. Unused ids are padded up to these so that a stray id still lands on a stub.
+  // Vanilla init and run table sizes. Unused ids are padded up to these so that a stray id still lands on a stub.
   const INIT_COUNT = 0x37, RUN_COUNT = 0x36;
+  // ObjectFlags bits. Bit 0 has to stay normal: some checks lsr it into the carry
+  const FLAGS = { NORMAL: 1 };
+  for (const [name, bit] of Object.entries(FLAGS)) a.assign(`OBJFLAG_${name}`, bit);
   const CYCLES = [2, 4, 8, 16, 32, 64, 128, 256];
   const isName = v => typeof v === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v);
   const list = (key, what) => {
@@ -277,6 +278,12 @@ function generateObjects(a, settings) {
     if (!/^[a-z][a-z0-9_]*$/.test(behavior?.name ?? "")) fail("name must be a lower case identifier");
     if (behaviors.has(behavior.name)) fail("duplicate name");
     if (!isName(behavior.init) || !isName(behavior.update)) fail("init and update must be asm routine names");
+    if (behavior.normal !== undefined && typeof behavior.normal !== "boolean") fail("normal must be true or false");
+    if (behavior.run !== undefined && (!isName(behavior.run) || behavior.normal)) {
+      fail("run must be an asm routine name, and normal enemies always run RunNormalEnemies");
+    }
+    // RunNormalEnemies is the only caller of the draw methods
+    if (!behavior.draw !== !behavior.normal) fail("normal enemies need a draw method, and only they can have one");
     if (behavior.draw !== undefined && !draws.has(behavior.draw)) fail(`unknown draw method ${JSON.stringify(behavior.draw)}`);
     if (behavior.fixed_id !== undefined && !Number.isInteger(behavior.fixed_id)) fail("fixed_id must be an integer");
     behaviors.set(behavior.name, behavior);
@@ -309,10 +316,6 @@ function generateObjects(a, settings) {
     if (behavior.fixed_id !== undefined && behavior.fixed_id !== object.id) {
       fail(`behavior ${behavior.name} only works with id $${behavior.fixed_id.toString(16)}: its code checks for that id`);
     }
-    if (behavior.draw ? object.id >= FIRST_SPECIAL_ID : object.id < FIRST_SPECIAL_ID) {
-      fail(`behavior ${behavior.name} needs an id ${behavior.draw ? "below" : "of at least"} $15, since ` +
-        "ids below that are drawn and moved by RunNormalEnemies and the others are not");
-    }
     // Checked against the metasprites in generateMetasprites
     const states = behavior.draw ? draws.get(behavior.draw).states : [];
     const given = object.states ?? {};
@@ -337,18 +340,25 @@ function generateObjects(a, settings) {
     if (field === "draw") return behavior?.draw ? draws.get(behavior.draw).label : fallback;
     return behavior?.[field] ?? fallback;
   };
-  const maxId = Math.max(...byId.keys());
+  const behaviorOf = object => object && behaviors.get(object.behavior);
+  const count = Math.max(...byId.keys()) + 1;
   return {
-    // Each one is a JumpEngine table, emitted right after the jsr
-    init: ids(0, Math.max(INIT_COUNT, maxId + 1)).map(o => label(routine(o, "init", "NoInitCode"))),
-    // RunEnemyObjectsCore uses entry 0 for every normal enemy and id - $14 for the rest
-    run: [label("RunNormalEnemies"), ...ids(FIRST_SPECIAL_ID, Math.max(RUN_COUNT, maxId + 1))
-      .map(o => label(routine(o, "update", "NoRunCode")))],
-    movement: ids(0, FIRST_SPECIAL_ID).map(o => label(routine(o, "update", "NoMoveCode"))),
-    draw: ids(0, FIRST_SPECIAL_ID).map(o => label(routine(o, "draw", "Noop"))),
+    // Each one is a JumpEngine table indexed by id, emitted right after the jsr
+    init: ids(0, Math.max(INIT_COUNT, count)).map(o => label(routine(o, "init", "NoInitCode"))),
+    run: ids(0, Math.max(RUN_COUNT, count)).map(o => {
+      const behavior = behaviorOf(o);
+      return label(behavior?.normal ? "RunNormalEnemies" : behavior?.run ?? behavior?.update ?? "NoRunCode");
+    }),
+    // EnemyMovementSubs, called from the run routine of normal enemies and behaviors with one
+    movement: ids(0, count).map(o => {
+      const behavior = behaviorOf(o);
+      return label(behavior?.normal || behavior?.run ? behavior.update : "NoMoveCode");
+    }),
+    draw: ids(0, count).map(o => label(routine(o, "draw", "Noop"))),
     // OR'd into the sprite attributes by RunNormalEnemies before drawing
-    palettes: ids(0, FIRST_SPECIAL_ID).map(o => o?.palette ?? 0),
-    normal: ids(0, FIRST_SPECIAL_ID).map(o => o && draws.get(behaviors.get(o.behavior).draw)),
+    palettes: ids(0, count).map(o => o?.palette ?? 0),
+    flags: ids(0, Math.max(INIT_COUNT, count)).map(o => behaviorOf(o)?.normal ? FLAGS.NORMAL : 0),
+    normal: ids(0, count).map(o => o && draws.get(behaviorOf(o).draw)),
   };
 }
 

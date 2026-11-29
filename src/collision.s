@@ -290,13 +290,15 @@ HandlePECollisions:
        cpy #Spiny                   ;branch if spiny
        beq ChkForPlayerInjury
        cpy #PiranhaPlant            ;branch if piranha plant
-       beq InjurePlayer
+       beq NearInjurePlayer
        cpy #Podoboo                 ;branch if podoboo
-       beq InjurePlayer
+       beq NearInjurePlayer
        cpy #BulletBill_CannonVar    ;branch if bullet bill
        beq ChkForPlayerInjury
-       cpy #$15                     ;branch if object => $15
-       bcs InjurePlayer
+       lda ObjectFlags,y            ;branch if not a normal enemy
+       and #OBJFLAG_NORMAL
+NearInjurePlayer:                   ;the beqs above land here with Z set, and InjurePlayer is out of their range
+       beq InjurePlayer
        lda AreaType                 ;branch if water type level
        beq InjurePlayer
        lda Enemy_State,x            ;branch if d7 of enemy state was set
@@ -516,8 +518,11 @@ EnemiesCollision:
         lda AreaType
         beq ExSFN                   ;if water area type, leave
         lda Enemy_ID,x
-        cmp #$15                    ;if enemy object => $15, branch to leave
-        bcs ExitECRoutine
+        tay
+        lda ObjectFlags,y           ;if not a normal enemy, branch to leave
+        and #OBJFLAG_NORMAL
+        beq ExitECRoutine
+        tya
         cmp #Lakitu                 ;if lakitu, branch to leave
         beq ExitECRoutine
         cmp #PiranhaPlant           ;if piranha plant, branch to leave
@@ -532,9 +537,14 @@ ECLoop: stx R1                      ;save enemy object buffer offset for second 
         pha
         lda Enemy_Flag,x            ;check enemy object enable flag
         beq ReadyNextEnemy          ;branch if flag not set
+        ldy Enemy_ID,x
+        lda ObjectFlags,y           ;check for an object that is not a normal enemy
+        and #OBJFLAG_NORMAL
+        beq ReadyNextEnemy          ;branch if true
+        pla                         ;SprObjectCollisionCore needs the first enemy's
+        pha                         ;bounding box offset back in Y
+        tay
         lda Enemy_ID,x
-        cmp #$15                    ;check for enemy object => $15
-        bcs ReadyNextEnemy          ;branch if true
         cmp #Lakitu
         beq ReadyNextEnemy          ;branch if enemy object is lakitu
         cmp #PiranhaPlant
@@ -820,8 +830,10 @@ ChkOtherEnemies:
       beq ExHCF                 ;branch to leave if bullet bill (frenzy variant) 
       cmp #Podoboo       
       beq ExHCF                 ;branch to leave if podoboo
-      cmp #$15       
-      bcs ExHCF                 ;branch to leave if identifier => $15
+      tay
+      lda ObjectFlags,y
+      and #OBJFLAG_NORMAL
+      beq ExHCF                 ;branch to leave if not a normal enemy
 
 ShellOrBlockDefeat:
       lda Enemy_ID,x            ;check for piranha plant
@@ -1394,9 +1406,11 @@ HandleEToBGCollision:
       ldy R2                    ;get vertical coordinate used to find block
       lda #$00                  ;store default blank metatile in that spot so we won't
       sta (R6),y                ;trigger this routine accidentally again
-      lda Enemy_ID,x
-      cmp #$15                  ;if enemy object => $15, branch ahead
-      bcs ChkToStunEnemies
+      ldy Enemy_ID,x
+      lda ObjectFlags,y         ;OBJFLAG_NORMAL is bit 0, so this moves it into carry
+      lsr
+      tya                       ;ChkToStunEnemies wants the id in A
+      bcc ChkToStunEnemies      ;if not a normal enemy, branch ahead
       cmp #Goomba               ;if enemy object not goomba, branch ahead of this routine
       bne GiveOEPoints
       jsr KillEnemyAboveBlock   ;if enemy object IS goomba, do this sub
@@ -2097,3 +2111,10 @@ NoOfs2: ldx ObjectOffset           ;get object offset and leave
 MoveJumpingEnemy:
       jsr MoveJ_EnemyVertically  ;do a sub to impose gravity on green paratroopa
       jmp MoveEnemyHorizontally  ;jump to move enemy horizontally
+
+;-------------------------------------------------------------------------------------
+; Per id OBJFLAG_* bits from the object behaviors in project_settings.json.
+; In fixed PRG since it's read from collision, object and object init code
+.jsbegin
+settingsTables.objectFlags(a);
+.jsend

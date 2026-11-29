@@ -919,11 +919,20 @@
           "update": {
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-            "description": "Routine run every frame: the movement of normal enemies, everything for the others"
+            "description": "Routine run every frame. For normal enemies and behaviors with a run routine, the movement code that RunNormalEnemies / run calls through EnemyMovementSubs. For the others, everything"
+          },
+          "normal": {
+            "type": "boolean",
+            "description": "Normal enemy: run by RunNormalEnemies (draw, collisions, movement) and given OBJFLAG_NORMAL. Works at any id"
+          },
+          "run": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "description": "Routine run every frame that calls update through EnemyMovementSubs (RunLargePlatform). Not for normal enemies"
           },
           "draw": {
             "type": "string",
-            "description": "Name of a draw method. Required for normal enemies (ids below $15), not allowed for the others"
+            "description": "Name of a draw method. Required for normal enemies, not allowed for the others"
           },
           "fixed_id": {
             "type": "integer",
