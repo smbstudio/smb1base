@@ -52,6 +52,95 @@
       "maximum": 255,
       "description": "Id of an existing metatile"
     },
+    "boundingBox": {
+      "type": "object",
+      "format": "object-bbox",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Left edge, pixels right of the object position"
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Top edge, pixels below the object position"
+        },
+        "w": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "h": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      },
+      "description": "Collision box"
+    },
+    "objectSpawn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bbox"
+      ],
+      "properties": {
+        "bbox": {
+          "$ref": "#/$defs/boundingBox"
+        },
+        "speed": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "normal",
+            "hard"
+          ],
+          "properties": {
+            "normal": {
+              "type": "integer",
+              "minimum": -128,
+              "maximum": 127,
+              "description": "Horizontal speed, negative moves left"
+            },
+            "hard": {
+              "type": "integer",
+              "minimum": -128,
+              "maximum": 127,
+              "description": "Horizontal speed in primary hard mode"
+            }
+          },
+          "description": "Starting horizontal speed. Left out: the speed is not set"
+        },
+        "state": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Starting Enemy_State. Left out: the state is not set"
+        },
+        "dir": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "description": "Starting direction. Default: left"
+        },
+        "keep_y_speed": {
+          "type": "boolean",
+          "description": "Do not clear the vertical speed (vanilla bullet bill and jumping paratroopa)"
+        }
+      }
+    },
     "objectFlag": {
       "enum": ["low_stomp", "walker", "demote", "fireproof", "squish", "fireball_pass", "ledge_turn"],
       "x-enum-labels": ["Low stomp: stomped with no height check, a stomp makes a shell", "Walker: lands on blocks, turns at bumps", "Demote: a shell, fireball or star turns it into a koopa", "Fireproof: fireballs don't hurt it", "Squish: flattened when stomped (goomba)", "Fireball pass: fireballs pass through it", "Ledge turn: turns around at ledges"]
@@ -943,7 +1032,6 @@
         "additionalProperties": false,
         "required": [
           "name",
-          "init",
           "update"
         ],
         "properties": {
@@ -954,7 +1042,7 @@
           "init": {
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-            "description": "Routine run when the object spawns"
+            "description": "Routine run when the object spawns, after the spawn values are set. Leave out when the spawn values are all it needs"
           },
           "update": {
             "type": "string",
@@ -986,6 +1074,10 @@
             "items": {
               "$ref": "#/$defs/objectFlag"
             }
+          },
+          "spawn": {
+            "$ref": "#/$defs/objectSpawn",
+            "description": "The default spawn values for objects given the behavior"
           },
           "fixed_id": {
             "type": "integer",
@@ -1046,6 +1138,10 @@
               "$ref": "#/$defs/objectFlag"
             }
           },
+          "spawn": {
+            "$ref": "#/$defs/objectSpawn",
+            "description": "Values set when the object spawns, before the behavior's init routine. Default: the behavior's"
+          },
           "draw": {
             "type": "string",
             "format": "object-draw",
@@ -1066,21 +1162,21 @@
         }
       },
       "default": [
-        {"id": 0, "name": "GreenKoopa", "palette": 1, "behavior": "green_koopa", "flags": ["low_stomp", "walker"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
-        {"id": 1, "name": "DemotedKoopa", "palette": 2, "behavior": "green_koopa", "flags": ["low_stomp", "walker"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
-        {"id": 2, "name": "BuzzyBeetle", "behavior": "buzzy_beetle", "flags": ["low_stomp", "walker", "fireproof"], "draw": "ENEMY", "states": {"move": {"frames": ["BUZZY_BEETLE_WALKING_1", "BUZZY_BEETLE_WALKING_2"], "cycle": 16}, "shell": {"frames": ["BUZZY_BEETLE_SHELL"], "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["BUZZY_BEETLE_SHELL"]}}},
-        {"id": 3, "name": "RedKoopa", "palette": 2, "behavior": "red_koopa", "flags": ["low_stomp", "walker", "ledge_turn"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
-        {"id": 5, "name": "HammerBro", "behavior": "hammer_bro", "flags": ["low_stomp"], "draw": "ENEMY", "states": {"move": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_WALK_2"], "cycle": 16}, "alt": {"frames": ["HAMMER_BRO_THROW_1", "HAMMER_BRO_THROW_2"], "cycle": 16}, "defeated": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_THROW_1"], "cycle": 16, "flip": "metasprite"}}},
-        {"id": 6, "name": "Goomba", "behavior": "goomba", "flags": ["low_stomp", "squish", "walker"], "draw": "ENEMY", "states": {"move": {"frames": ["GOOMBA_WALKING_1", "GOOMBA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["GOOMBA_DEAD"], "flip": "oam"}, "defeated": {"frames": ["GOOMBA_WALKING_1"], "flip": "oam"}}},
-        {"id": 7, "name": "Bloober", "behavior": "blooper", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["BLOOPER_SWIM_1"]}, "alt": {"frames": ["BLOOPER_SWIM_2"]}, "defeated": {"frames": ["BLOOPER_SWIM_1"], "flip": "metasprite"}}},
-        {"id": 8, "name": "BulletBill_FrenzyVar", "palette": 3, "behavior": "bullet_bill", "flags": ["fireproof"], "draw": "ENEMY", "states": {"move": {"frames": ["BULLET_BILL"]}}},
-        {"id": 10, "name": "GreyCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
-        {"id": 11, "name": "RedCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
+        {"id": 0, "name": "GreenKoopa", "palette": 1, "behavior": "green_koopa", "flags": ["low_stomp", "walker"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 1, "name": "DemotedKoopa", "palette": 2, "behavior": "green_koopa", "flags": ["low_stomp", "walker"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 2, "name": "BuzzyBeetle", "behavior": "buzzy_beetle", "flags": ["low_stomp", "walker", "fireproof"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["BUZZY_BEETLE_WALKING_1", "BUZZY_BEETLE_WALKING_2"], "cycle": 16}, "shell": {"frames": ["BUZZY_BEETLE_SHELL"], "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["BUZZY_BEETLE_SHELL"]}}},
+        {"id": 3, "name": "RedKoopa", "palette": 2, "behavior": "red_koopa", "flags": ["low_stomp", "walker", "ledge_turn"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}, "state": 1}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 5, "name": "HammerBro", "behavior": "hammer_bro", "flags": ["low_stomp"], "spawn": {"bbox": {"x": 4, "y": 4, "w": 8, "h": 24}, "speed": {"normal": 0, "hard": 0}}, "draw": "ENEMY", "states": {"move": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_WALK_2"], "cycle": 16}, "alt": {"frames": ["HAMMER_BRO_THROW_1", "HAMMER_BRO_THROW_2"], "cycle": 16}, "defeated": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_THROW_1"], "cycle": 16, "flip": "metasprite"}}},
+        {"id": 6, "name": "Goomba", "behavior": "goomba", "flags": ["low_stomp", "squish", "walker"], "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["GOOMBA_WALKING_1", "GOOMBA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["GOOMBA_DEAD"], "flip": "oam"}, "defeated": {"frames": ["GOOMBA_WALKING_1"], "flip": "oam"}}},
+        {"id": 7, "name": "Bloober", "behavior": "blooper", "flags": [], "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}, "speed": {"normal": 0, "hard": 0}}, "draw": "ENEMY", "states": {"move": {"frames": ["BLOOPER_SWIM_1"]}, "alt": {"frames": ["BLOOPER_SWIM_2"]}, "defeated": {"frames": ["BLOOPER_SWIM_1"], "flip": "metasprite"}}},
+        {"id": 8, "name": "BulletBill_FrenzyVar", "palette": 3, "behavior": "bullet_bill", "flags": ["fireproof"], "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}, "keep_y_speed": true}, "draw": "ENEMY", "states": {"move": {"frames": ["BULLET_BILL"]}}},
+        {"id": 10, "name": "GreyCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": [], "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}}, "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
+        {"id": 11, "name": "RedCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": [], "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}}, "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
         {"id": 12, "name": "Podoboo", "behavior": "podoboo", "flags": ["fireproof"], "draw": "ENEMY", "states": {"move": {"frames": ["PODOBOO_UP"]}}},
         {"id": 13, "name": "PiranhaPlant", "behavior": "piranha_plant", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["PIRANHA_MOUTH_OPEN", "PIRANHA_MOUTH_CLOSED"], "cycle": 16}, "defeated": {"frames": ["PIRANHA_MOUTH_OPEN"], "flip": "metasprite"}}},
-        {"id": 14, "name": "GreenParatroopaJump", "palette": 1, "behavior": "paratroopa_jumping", "flags": ["walker", "demote"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
-        {"id": 15, "name": "RedParatroopa", "palette": 2, "behavior": "paratroopa_flying_vertical", "flags": ["demote"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
-        {"id": 16, "name": "GreenParatroopaFly", "palette": 1, "behavior": "paratroopa_flying_horizontal", "flags": ["demote"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
+        {"id": 14, "name": "GreenParatroopaJump", "palette": 1, "behavior": "paratroopa_jumping", "flags": ["walker", "demote"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -8}, "keep_y_speed": true}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
+        {"id": 15, "name": "RedParatroopa", "palette": 2, "behavior": "paratroopa_flying_vertical", "flags": ["demote"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
+        {"id": 16, "name": "GreenParatroopaFly", "palette": 1, "behavior": "paratroopa_flying_horizontal", "flags": ["demote"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": 0, "hard": 0}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
         {"id": 17, "name": "Lakitu", "behavior": "lakitu", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["LAKITU_NORMAL"]}, "alt": {"frames": ["LAKITU_THROWING"]}, "defeated": {"frames": ["LAKITU_NORMAL"], "flip": "metasprite"}}},
         {"id": 18, "name": "Spiny", "behavior": "spiny", "flags": ["walker"], "draw": "ENEMY", "states": {"move": {"frames": ["SPINY_WALK_1", "SPINY_WALK_2"], "cycle": 16}, "alt": {"frames": ["SPINY_EGG_1", "SPINY_EGG_2"], "cycle": 16, "facing": "right"}, "defeated": {"frames": ["SPINY_WALK_1"], "flip": "metasprite"}}},
         {"id": 20, "name": "FlyingCheepCheep", "aliases": ["FlyCheepCheepFrenzy"], "palette": 2, "behavior": "cheep_cheep_flying", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},

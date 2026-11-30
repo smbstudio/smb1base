@@ -29,10 +29,10 @@
 ;       defeated  - d5 set. Objects that list a shell also show it for state $02 and up (knocked upside down).
 ;                   The second frame shows while waking up, or when killed with DRAW_ALT set. Default: move frame 1
 ;
-;   "behaviors": [ {name, init, update, normal, run, draw, draw_hook, flags, fixed_id}, ... ]
+;   "behaviors": [ {name, init, update, normal, run, draw, draw_hook, flags, spawn, fixed_id}, ... ]
 ;     The code an object runs. The init, run, movement and draw JumpEngine tables (indexed by id) and ObjectFlags
 ;     are generated from these. Any behavior works at any id (0-127).
-;       init      - Routine run when the object spawns
+;       init      - Routine run when the object spawns, after InitEnemy set its spawn values. Optional
 ;       update    - Normal enemies and behaviors with run: movement code, called through EnemyMovementSubs.
 ;                   Others: the routine run every frame
 ;       normal    - true for normal enemies: RunNormalEnemies runs them (draw method, collisions, then update),
@@ -46,6 +46,7 @@
 ;                   (alt, hold, still, behind, flip, see src/sprite_render.s) in A and jumps to DrawEnemyWith.
 ;                   For the bespoke movers whose look depends on timers or other objects at draw time
 ;       flags     - The vanilla flags: the default for objects given the behavior (see the object flags)
+;       spawn     - The default spawn values for objects given the behavior (see the objects)
 ;       fixed_id  - The only id the behavior works with, because other code checks for it
 ;
 ;   Object flags are names of OBJFLAG_<NAME> bits to set in ObjectFlags. The engine tests these where vanilla
@@ -54,10 +55,16 @@
 ;     (and #1 of the id). fireproof: fireballs do not hurt it. squish: goomba (flattened when stomped, 100 points,
 ;     killed by a bumped block). fireball_pass: fireballs pass through it. ledge_turn: turns around at ledges
 ;
-;   "objects": [ {id, name, aliases, behavior, flags, draw, states, palette, preview}, ... ]
+;   "objects": [ {id, name, aliases, behavior, flags, spawn, draw, states, palette, preview}, ... ]
 ;     The game's object (enemy) ids. Each name and alias becomes an asm constant with the id (inc/constants.inc).
 ;       behavior  - Name of a behavior
 ;       flags     - Object flag names (see above). Default: the behavior's flags
+;       spawn     - {bbox, speed: {normal, hard}, state, dir, keep_y_speed}: what InitEnemy sets before the init
+;                   routine. bbox {x, y, w, h} is the collision box from the object position: the build adds
+;                   each different box to BoundBoxCtrlData after the vanilla ones and sets its index. speed the signed Enemy_X_Speed (hard: primary hard mode),
+;                   state Enemy_State, dir "left" (default) or "right". The vertical speed is cleared unless
+;                   keep_y_speed. A value left out keeps what the slot held. Default: the behavior's.
+;                   Without spawn values InitEnemy doesn't run
 ;       draw      - Draw method name. Default: the behavior's. Kept, but unused, when the behavior draws nothing
 ;       states    - {state: {frames, cycle, flip, y_offset, facing}} for every state of the draw method, if there
 ;                   is one. cycle is the frames for the whole animation of animated states (2-256, a power of 2).

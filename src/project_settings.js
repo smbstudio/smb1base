@@ -113,6 +113,10 @@ function generateSettings(a, settingsText) {
     objectDraw: a => emitJumpTable(a, objects.draw),
     objectPalettes: a => { a.label("ObjectPalette"); a.byte(objects.palettes); },
     objectFlags: a => { a.label("ObjectFlags"); a.byte(objects.flags); },
+    boundBoxes: a => { a.label("BoundBoxCtrlData"); a.byte(objects.boundBoxes.flat()); },
+    objectSpawn: a => {
+      for (const [name, values] of Object.entries(objects.spawn)) { a.label(name); a.byte(values); }
+    },
     objectFrames: a => emitObjectFrames(a, objects, metasprites),
   };
 }
@@ -249,6 +253,7 @@ function generateObjects(a, settings) {
   //   fireball_pass - fireballs pass through it (vanilla ids $24-$2a, the large platforms)
   //   ledge_turn    - red koopa: turns around at ledges
   for (const [name, bit] of Object.entries(FLAGS)) a.assign(`OBJFLAG_${name}`, bit);
+  for (const [name, bit] of Object.entries(SPAWN_BITS)) a.assign(`SPAWN_${name}`, bit);
   const CYCLES = [2, 4, 8, 16, 32, 64, 128, 256];
   for (const [name, bit] of Object.entries(FRAME_ATTRS)) a.assign(`ATTR_${name}`, bit);
   const isName = v => typeof v === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v);
@@ -296,7 +301,27 @@ function generateObjects(a, settings) {
     draws.set(draw.name, draw);
   });
 
-  const behaviors = new Map(), bits = new Map();
+  const behaviors = new Map(), bits = new Map(), spawns = new Map();
+  // The values InitEnemy sets before the init routine runs. A value left out keeps what the slot held
+  const checkSpawn = (spawn, fail) => {
+    const byte = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+    if (spawn === null || typeof spawn !== "object" || Array.isArray(spawn)) fail("spawn must be an object");
+    for (const key of Object.keys(spawn)) {
+      if (!["bbox", "speed", "state", "dir", "keep_y_speed"].includes(key)) fail(`spawn: unknown field ${key}`);
+    }
+    const box = spawn.bbox;
+    if (box === null || typeof box !== "object" || !["x", "y", "w", "h"].every(k => byte(box[k], 0, 255))
+      || box.x + box.w > 255 || box.y + box.h > 255) {
+      fail("spawn: bbox needs x, y, w and h, integers in 0-255 that stay within 255");
+    }
+    if (spawn.speed !== undefined && !(byte(spawn.speed?.normal, -128, 127) && byte(spawn.speed?.hard, -128, 127))) {
+      fail("spawn: speed needs normal and hard, integers in -128-127");
+    }
+    if (spawn.state !== undefined && !byte(spawn.state, 0, 255)) fail("spawn: state must be an integer in 0-255");
+    if (spawn.dir !== undefined && !Object.hasOwn(STATE_FACINGS, spawn.dir)) fail("spawn: dir must be left or right");
+    if (spawn.keep_y_speed !== undefined && typeof spawn.keep_y_speed !== "boolean") fail("spawn: keep_y_speed must be true or false");
+    return spawn;
+  };
   const checkFlags = (flags, fail) => {
     if (!Array.isArray(flags)) fail("flags must be an array");
     for (const flag of flags) {
@@ -309,7 +334,8 @@ function generateObjects(a, settings) {
     const fail = message => { throw new Error(`project_settings.json behavior ${index + 1} (${behavior?.name}): ${message}`); };
     if (!/^[a-z][a-z0-9_]*$/.test(behavior?.name ?? "")) fail("name must be a lower case identifier");
     if (behaviors.has(behavior.name)) fail("duplicate name");
-    if (!isName(behavior.init) || !isName(behavior.update)) fail("init and update must be asm routine names");
+    // Without init the object only gets its spawn values
+    if ((behavior.init !== undefined && !isName(behavior.init)) || !isName(behavior.update)) fail("init and update must be asm routine names");
     if (behavior.normal !== undefined && typeof behavior.normal !== "boolean") fail("normal must be true or false");
     if (behavior.run !== undefined && (!isName(behavior.run) || behavior.normal)) {
       fail("run must be an asm routine name, and normal enemies always run RunNormalEnemies");
@@ -323,6 +349,7 @@ function generateObjects(a, settings) {
     if (behavior.draw_hook !== undefined && !isName(behavior.draw_hook)) fail("draw_hook must be an asm routine name");
     // The defaults for objects that don't list their own
     checkFlags(behavior.flags ?? [], fail);
+    if (behavior.spawn !== undefined) checkSpawn(behavior.spawn, fail);
     behaviors.set(behavior.name, behavior);
   });
 
@@ -361,7 +388,8 @@ function generateObjects(a, settings) {
       fail(`behavior ${behavior.name} only works with id $${behavior.fixed_id.toString(16)}: its code checks for that id`);
     }
     bits.set(object.id, checkFlags(object.flags ?? behavior.flags ?? [], fail) | (behavior.normal ? FLAGS.NORMAL : 0));
-
+    const spawn = object.spawn ?? behavior.spawn;
+    if (spawn !== undefined) spawns.set(object.id, checkSpawn(spawn, fail));
     // The draw method belongs to the object, so changing the behavior keeps the object's look. A behavior that
     // draws nothing leaves the object's draw method and states unused, kept for switching back
     if (object.draw !== undefined && !draws.has(object.draw)) fail(`unknown draw method ${JSON.stringify(object.draw)}`);
@@ -395,6 +423,19 @@ function generateObjects(a, settings) {
     }
   });
 
+  // BoundBoxCtrlData: the vanilla boxes keep their index, as code sets them by number. Each object box that
+  // isn't one of them is added, and its index goes to SpawnBBox. BoundingBoxCore multiplies the index by 4
+  const boundBoxes = VANILLA_BOUND_BOXES.map(b => b.box);
+  const boxIndex = new Map();
+  [...spawns.keys()].sort((x, y) => x - y).forEach(id => {
+    const { x, y, w, h } = spawns.get(id).bbox;
+    const box = [x, y, x + w, y + h];
+    let index = boundBoxes.findIndex(b => b.every((v, i) => v === box[i]));
+    if (index < 0) index = boundBoxes.push(box) - 1;
+    if (index > 63) throw new Error(`project_settings.json object ${byId.get(id).name}: more than 64 different bounding boxes`);
+    boxIndex.set(id, index);
+  });
+
   const label = sym => ({ op: "sym", sym });
   const ids = (from, to) => Array.from({ length: to - from }, (_, i) => byId.get(from + i));
   const routine = (object, field, fallback) => (object && behaviors.get(object.behavior))?.[field] ?? fallback;
@@ -420,6 +461,22 @@ function generateObjects(a, settings) {
     // OR'd into the sprite attributes by RunNormalEnemies before drawing
     palettes: ids(0, count).map(o => o?.palette ?? 0),
     flags: ids(0, Math.max(INIT_COUNT, count)).map(o => o ? bits.get(o.id) : 0),
+    boundBoxes,
+    // InitEnemy's tables. SpawnCtrl is 0 for objects without spawn values (the dir bits are never 0 otherwise),
+    // and covers every id that can reach the init table. The others stop after the last object with spawn values
+    spawn: (() => {
+      const last = Math.max(-1, ...spawns.keys()) + 1;
+      const of = (to, value) => Array.from({ length: to }, (_, id) => spawns.has(id) ? value(spawns.get(id)) & 0xff : 0);
+      return {
+        SpawnCtrl: of(Math.max(INIT_COUNT, count), s => STATE_FACINGS[s.dir ?? "left"]
+          | (s.speed ? SPAWN_BITS.X_SPEED : 0) | (s.state !== undefined ? SPAWN_BITS.STATE : 0)
+          | (s.keep_y_speed ? 0 : SPAWN_BITS.Y_SPEED)),
+        SpawnBBox: Array.from({ length: last }, (_, id) => boxIndex.get(id) ?? 0),
+        SpawnState: of(last, s => s.state ?? 0),
+        SpawnSpeed: of(last, s => s.speed?.normal ?? 0),
+        SpawnSpeedHard: of(last, s => s.speed?.hard ?? 0),
+      };
+    })(),
     // The draw method of each object the game draws with states
     stated: ids(0, count).map(o => o && usedDraw(o)),
   };
@@ -434,6 +491,24 @@ function emitJumpTable(a, entries) {
 }
 
 // ObjectFlags bits, see generateObjects
+// The vanilla BoundBoxCtrlData, [left, top, right, bottom] from the object position. Code sets these by index
+const VANILLA_BOUND_BOXES = [
+  { box: [0x02, 0x08, 0x0e, 0x20], use: "big mario" },
+  { box: [0x03, 0x14, 0x0d, 0x20], use: "small mario" },
+  { box: [0x02, 0x14, 0x0e, 0x20], use: "big mario crouching" },
+  { box: [0x02, 0x09, 0x0e, 0x15], use: "tall enemies, power-up" },
+  { box: [0x00, 0x00, 0x18, 0x06], use: "small platforms" },
+  { box: [0x00, 0x00, 0x20, 0x0d], use: "large platforms" },
+  { box: [0x00, 0x00, 0x30, 0x0d], use: "large platforms outside castles in secondary hard mode" },
+  { box: [0x00, 0x00, 0x08, 0x08], use: "fireballs, hammers" },
+  { box: [0x06, 0x04, 0x0a, 0x08], use: "bowser flame" },
+  { box: [0x03, 0x0e, 0x0d, 0x14], use: "small enemies, spiny, flying cheep cheep, podoboo, piranha plant, bullet bill" },
+  { box: [0x00, 0x02, 0x10, 0x15], use: "jumpspring" },
+  { box: [0x04, 0x04, 0x0c, 0x1c], use: "hammer bro" },
+];
+// SpawnCtrl bits, see InitEnemy. DIR is the Enemy_MovingDir, X_SPEED and STATE set those, Y_SPEED clears the
+// vertical speed and force (InitVStf)
+const SPAWN_BITS = { DIR: 0x03, X_SPEED: 0x04, STATE: 0x08, Y_SPEED: 0x10 };
 const FLAGS = { NORMAL: 1, LOW_STOMP: 2, WALKER: 4, DEMOTE: 8, FIREPROOF: 16, SQUISH: 32, FIREBALL_PASS: 64, LEDGE_TURN: 128 };
 
 // Per state options of objects: "flip" and "y_offset" go to EnemyVerticalFlip (MSPR_VERTICAL_FLIP and

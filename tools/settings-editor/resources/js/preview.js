@@ -169,6 +169,29 @@ function metaspriteImage(name, object) {
   return image;
 }
 
+// An object's first frame placed at the object position (0, 0), as the game draws it, with a bounding box
+// {x, y, w, h} from that position outlined
+function bboxImage(object, box) {
+  const name = object && gfx.objectFrame(object);
+  let entry = name && data.metasprites.find(m => metaspriteName(m) === name);
+  while (entry?.duplicate) {
+    const original = entry.duplicate;
+    entry = data.metasprites.find(m => metaspriteName(m) === original);
+  }
+  // gfx.sprites places sprites from the entity box top, which is 8 pixels below the object position
+  const sprites = entry?.sprites ? gfx.sprites(data, { preview: name, palette: object.palette }).map(s => ({ ...s, y: s.y + 8 })) : [];
+  const left = Math.min(0, box.x, ...sprites.map(s => s.x)), top = Math.min(0, box.y, ...sprites.map(s => s.y));
+  const right = Math.max(16, box.x + box.w + 1, ...sprites.map(s => s.x + 8));
+  const bottom = Math.max(16, box.y + box.h + 1, ...sprites.map(s => s.y + 16));
+  const image = blank(right - left, bottom - top);
+  for (const s of sprites) drawSprite(image, spritePage(s.vram, bankOf(entry), chrSetOf(entry)), s, s.x - left, s.y - top);
+  // Right and bottom are box.x + w and box.y + h, the values the collision code compares
+  const dot = (x, y) => image.data.set([255, 0, 64, 255], ((y - top) * image.width + x - left) * 4);
+  for (let x = box.x; x <= box.x + box.w; x++) { dot(x, box.y); dot(x, box.y + box.h); }
+  for (let y = box.y; y <= box.y + box.h; y++) { dot(box.x, y); dot(box.x + box.w, y); }
+  return image;
+}
+
 // A single sprite tile as it appears within a metasprite. spec holds the tile and its attributes.
 function spriteTileImage(entry, spec) {
   const defaults = data.object_defaults[entry.object] ?? {};

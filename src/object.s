@@ -3027,7 +3027,10 @@ CheckpointEnemyID:
     sta EnemyOffscrBitsMasked,x  ;set offscreen masked bit
 
 InitEnemyRoutines:
-  tya                          ;get identifier back and use as offset for jump engine
+  lda SpawnCtrl,y              ;objects with spawn values get them before their init routine
+  beq :+
+    jsr InitEnemy
+: tya                          ;get identifier back and use as offset for jump engine
   jsr JumpEngine
   ; Generated from the object behaviors in project_settings.json
 .jsbegin
@@ -3035,64 +3038,64 @@ settingsTables.objectInit(a);
 .jsend
 
 ;--------------------------------
-
-NormalXSpdData:
-  .byte $f8, $f4
-
-InitNormalEnemy:
-  ldy #$01              ;load offset of 1 by default
-  lda PrimaryHardMode   ;check for primary hard mode flag set
-  bne GetESpd
-  dey                   ;if not set, decrement offset
-GetESpd:
-  lda NormalXSpdData,y  ;get appropriate horizontal speed
-SetESpd:
-  sta Enemy_X_Speed,x   ;store as speed for enemy object
-  jmp TallBBox          ;branch to set bounding box control and other data
-
-;--------------------------------
-
-InitGoomba:
-  jsr InitNormalEnemy  ;set appropriate horizontal speed
-  jmp SmallBBox        ;set $09 as bounding box control, set other values
-
-;--------------------------------
-
-InitRedKoopa:
-  jsr InitNormalEnemy   ;load appropriate horizontal speed
-  lda #$01              ;set enemy state for red koopa troopa $03
-  sta Enemy_State,x
+; Sets the "spawn" values of the object that has them. Y = id
+InitEnemy:
+  lda SpawnCtrl,y
+  and #SPAWN_DIR
+  sta Enemy_MovingDir,x
+  lda SpawnBBox,y
+  sta Enemy_BoundBoxCtrl,x
+  lda SpawnCtrl,y
+  and #SPAWN_STATE
+  beq :+
+    lda SpawnState,y
+    sta Enemy_State,x
+: lda SpawnCtrl,y
+  and #SPAWN_X_SPEED
+  beq @YSpeed
+    lda PrimaryHardMode
+    beq :+
+      lda SpawnSpeedHard,y
+      jmp :++
+:   lda SpawnSpeed,y
+:   sta Enemy_X_Speed,x
+@YSpeed:
+  lda SpawnCtrl,y
+  and #SPAWN_Y_SPEED
+  beq NoInitCode
+    jmp InitVStf
 
 NoInitCode:
-EndOfEnemyInitCode:
   rts
+
+  ; Generated from the object spawn values in project_settings.json
+.jsbegin
+settingsTables.objectSpawn(a);
+.jsend
 
 ;--------------------------------
 
 HBroWalkingTimerData:
   .byte $80, $50
 
+; Runs after InitEnemy
 InitHammerBro:
-  lda #$00                    ;init horizontal speed and timer used by hammer bro
+  lda #$00                    ;init timer used by hammer bro
   sta HammerThrowingTimer,x   ;apparently to time hammer throwing
-  sta Enemy_X_Speed,x
   ldy SecondaryHardMode       ;get secondary hard mode flag
   lda HBroWalkingTimerData,y
   sta EnemyIntervalTimer,x    ;set value as delay for hammer bro to walk left
-  lda #$0b                    ;set specific value for bounding box size control
-  jmp SetBBox
+  rts
 
 ;--------------------------------
 
-InitBloober:
-  lda #$00               ;initialize horizontal speed
-  sta BlooperMoveSpeed,x
 SmallBBox:
   lda #$09               ;set specific bounding box size control
   bne SetBBox            ;unconditional branch
 
 ;--------------------------------
 
+; Runs after InitEnemy. The adc relies on JumpEngine leaving the carry clear
 InitRedPTroopa:
   ldy #$30                    ;load central position adder for 48 pixels down
   lda Enemy_Y_Position,x      ;set vertical coordinate into location to
@@ -3103,6 +3106,10 @@ GetCent:
   tya                         ;send central position adder to A
   adc Enemy_Y_Position,x      ;add to current vertical coordinate
   sta RedPTroopaCenterYPos,x  ;store as central vertical coordinate
+  rts
+
+;--------------------------------
+
 TallBBox:
   lda #$03                    ;set specific bounding box size control
 SetBBox:
@@ -3125,18 +3132,8 @@ InitPodoboo:
 
 ;--------------------------------
 
-InitBulletBill:
-  lda #$02                  ;set moving direction for left
-  sta Enemy_MovingDir,x
-  lda #$09                  ;set bounding box control for $09
-  sta Enemy_BoundBoxCtrl,x
-  rts
-
-
-;--------------------------------
-
+; Runs after InitEnemy
 InitCheepCheep:
-  jsr SmallBBox              ;set vertical bounding box, speed, init others
   lda PseudoRandomBitReg,x   ;check one portion of LSFR
   and #%00010000             ;get d4 from it
   sta CheepCheepMoveMFlag,x  ;save as movement flag of some sort
@@ -3163,17 +3160,6 @@ InitPiranhaPlant:
 
 ;--------------------------------
 
-InitHorizFlySwimEnemy:
-  lda #$00        ;initialize horizontal speed
-  jmp SetESpd
-
-;--------------------------------
-
-InitJumpGPTroopa:
-  lda #$02                  ;set for movement to the left
-  sta Enemy_MovingDir,x
-  lda #$f8                  ;set horizontal speed
-  sta Enemy_X_Speed,x
 TallBBox2:
   lda #$03                  ;set specific value for bounding box control
 SetBBox2:
@@ -3190,7 +3176,8 @@ InitLakitu:
 SetupLakitu:
     lda #$00                   ;erase counter for lakitu's reappearance
     sta LakituReappearTimer
-    jsr InitHorizFlySwimEnemy  ;set $03 as bounding box, set other attributes
+    sta Enemy_X_Speed,x        ;initialize horizontal speed
+    jsr TallBBox               ;set $03 as bounding box, set other attributes
     jmp TallBBox2              ;set $03 as bounding box again (not necessary) and leave
 
 KillLakitu:
