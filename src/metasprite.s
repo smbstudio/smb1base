@@ -16,9 +16,20 @@
 ;     SetAnimatedStateFrame with STATE_<name>_<state>, and the object decides which metasprites that state shows.
 ;     A state can stand for an index the code picks (jumpspring step, power-up type), not only an action.
 ;     Both helpers write EnemyMetasprite,x and read the frames of Enemy_ID,x.
-;       states    - [{name, frames, animated, description}]. Animated states have 2 frames, the others 1
+;       states    - [{name, frames, animated, fallback, fallback_frame, description}]. Animated states have 2
+;                   frames, the others 1. An object may leave out a state with a fallback: it then shows the
+;                   fallback's frames and options (only frame fallback_frame, not animated, if given)
 ;
-;   "behaviors": [ {name, init, update, normal, run, draw, flags, fixed_id}, ... ]
+;   The ENEMY draw method (DrawEnemy) draws every normal enemy. Its states are fixed slots, picked from Enemy_State
+;   and the behavior's draw hook:
+;       move      - Default
+;       alt       - State $05 (spiny egg) or the hook's DRAW_ALT (throwing, swim stroke). Default: move
+;       shell     - Low nibble $04 (stomped shell, squished goomba). Objects with the squish flag also show it
+;                   for state $02 and up (squished in mid air). Default: defeated
+;       defeated  - d5 set. Objects that list a shell also show it for state $02 and up (knocked upside down).
+;                   The second frame shows while waking up, or when killed with DRAW_ALT set. Default: move frame 1
+;
+;   "behaviors": [ {name, init, update, normal, run, draw, draw_hook, flags, fixed_id}, ... ]
 ;     The code an object runs. The init, run, movement and draw JumpEngine tables (indexed by id) and ObjectFlags
 ;     are generated from these. Any behavior works at any id (0-127).
 ;       init      - Routine run when the object spawns
@@ -31,6 +42,9 @@
 ;       draw      - Draw method name. Required for normal enemies, whose draw table entry can call any draw method:
 ;                   this is the default for their objects. The others call their draw routine from their own code,
 ;                   so their objects have to use it
+;       draw_hook - ENEMY objects only. Routine the draw table calls instead of DrawEnemy. It returns DRAW_* bits
+;                   (alt, hold, still, behind, flip, see src/sprite_render.s) in A and jumps to DrawEnemyWith.
+;                   For the bespoke movers whose look depends on timers or other objects at draw time
 ;       flags     - The vanilla flags: the default for objects given the behavior (see the object flags)
 ;       fixed_id  - The only id the behavior works with, because other code checks for it
 ;
@@ -45,8 +59,11 @@
 ;       behavior  - Name of a behavior
 ;       flags     - Object flag names (see above). Default: the behavior's flags
 ;       draw      - Draw method name. Default: the behavior's. Kept, but unused, when the behavior draws nothing
-;       states    - {state: {frames, cycle}} for every state of the draw method, if there is one.
-;                   cycle is the frames for the whole animation of animated states (2-256, a power of 2)
+;       states    - {state: {frames, cycle, flip, y_offset, facing}} for every state of the draw method, if there
+;                   is one. cycle is the frames for the whole animation of animated states (2-256, a power of 2).
+;                   An animated state may list 1 frame to not animate.
+;                   ENEMY only: flip ("none", "metasprite" or "oam" for art that is upside down in CHR),
+;                   y_offset (pixels down, -32-31) and facing ("left"/"right", forces Enemy_MovingDir)
 ;       palette   - Palette bits OR'd into the frame's palette (red koopas). Set in game for normal enemies only
 ;       preview   - Tools only: the frame to show objects the game doesn't draw with states. Not allowed on the
 ;                   others, which show their first state
@@ -84,7 +101,8 @@
 ;   Each sprite has a tile, a "$XX" hex string ($00-$3F), and may set "vram", "flip_h", "flip_v" and
 ;   "force_palette" (0-3). force_palette uses that palette instead of the one the object is drawn with in game.
 ;
-; Generated symbols: STATE_<draw method>_<state>, ObjectFrameStart, ObjectFrames, ObjectAnimMask, ObjectPalette,
+; Generated symbols: STATE_<draw method>_<state>, ObjectFrameStart, ObjectFrames, ObjectAnimMask, ObjectFrameFlip,
+; ObjectFrameAttr and ATTR_<bit>, ObjectPalette,
 ; ObjectFlags and OBJFLAG_<flag>,
 ; the object JumpEngine tables, METASPRITE_<name>, <object>_PALETTE, METASPRITES_COUNT, METASPRITE_<id>_BANK and the Metasprite*Table* tables.
 
