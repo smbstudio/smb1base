@@ -599,13 +599,18 @@ function arrayEditor(s, parent, key) {
   };
   const addButton = fixed || list.length >= s.maxItems ? null : button("+ Add", add, { className: "small" });
 
-  // Flag lists show one checkbox per choice
+  // Flag lists show one checkbox per choice, named by the label's text before the colon (the rest is the tooltip)
   if (s.uniqueItems && items.enum) {
-    return el("div", { className: "inline" }, ...items.enum.map((choice, i) => el("label", { className: "item", title: items["x-enum-labels"]?.[i] ?? "" },
-      el("input", { type: "checkbox", checked: list.includes(choice), onchange: e => {
-        parent[key] = e.target.checked ? [...parent[key], choice] : parent[key].filter(v => v !== choice);
-        redraw();
-      } }), choice)));
+    const nameOf = (choice, label) => label?.split(":")[0]
+      ?? String(choice).replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+    return el("div", { className: "inline" }, ...items.enum.map((choice, i) => {
+      const label = items["x-enum-labels"]?.[i];
+      return el("label", { className: "item", title: label?.split(":").slice(1).join(":").trim() ?? "" },
+        el("input", { type: "checkbox", checked: list.includes(choice), onchange: e => {
+          parent[key] = e.target.checked ? [...parent[key], choice] : parent[key].filter(v => v !== choice);
+          redraw();
+        } }), nameOf(choice, label));
+    }));
   }
 
   if (items.type !== "object") {

@@ -49,15 +49,27 @@
 ;       spawn     - The default spawn values for objects given the behavior (see the objects)
 ;       fixed_id  - The only id the behavior works with, because other code checks for it
 ;
-;   Object flags are names of OBJFLAG_<NAME> bits to set in ObjectFlags. The engine tests these where vanilla
-;     compared ids. low_stomp: no height check on stomps, and a stomp makes a shell instead of demoting.
-;     walker: lands on blocks and turns around on bumps. demote: a shell, fireball or star turns it into a koopa
-;     (and #1 of the id). fireproof: fireballs do not hurt it. squish: goomba (flattened when stomped, 100 points,
-;     killed by a bumped block). fireball_pass: fireballs pass through it. ledge_turn: turns around at ledges
+;   Object flags are names of bits in ObjectFlags (OBJFLAG_<NAME>), ObjectFlags2 (OBJFLAG2_) and ObjectFlags3
+;     (OBJFLAG3_). The engine tests these where vanilla compared ids. stomp_from_above: also stomped when the
+;     player isn't falling but is 12 pixels above it. walker: lands on blocks and turns around on bumps. demote: a shell,
+;     fireball or star turns it into its demote_to object. fireproof: fireballs do not hurt it. squish: goomba
+;     (flattened when stomped, killed by a bumped block). fireball_pass: fireballs pass through it.
+;     ledge_turn: turns around at ledges. spiky: hurts the player when stomped. shell: stunned, it's a
+;     shell the player kicks, and kicked it kills enemies (otherwise a touch is always a stomp check).
+;     no_enemy_collide: enemies and shells pass through it. despawn_on_defeat: erased when a shell,
+;     star or fireball kills it. float_stun: rises slowly when stunned. keep_dir_on_stun: keeps its direction
+;     when stunned. no_fall_slow: not slowed while falling.
+;     no_offscreen_kill: never erased offscreen. early_despawn: erased 56 pixels sooner past the left edge.
+;     no_right_despawn: not erased past the right edge
 ;
 ;   "objects": [ {id, name, aliases, behavior, flags, spawn, draw, states, palette, preview}, ... ]
 ;     The game's object (enemy) ids. Each name and alias becomes an asm constant with the id (inc/constants.inc).
 ;       behavior  - Name of a behavior
+;       points    - {stomp, defeat} in points (100-8000). stomp: a stomp kills it for these points (StompPoints,
+;                   0 when left out). defeat: points when a shell, star, fireball or block kills it (DefeatPoints,
+;                   default 200)
+;       demote_to - Object a stomp turns it into when it has no shell, squish or stomp points, and that the demote
+;                   flag turns it into (DemoteTo). Default: itself
 ;       flags     - Object flag names (see above). Default: the behavior's flags
 ;       spawn     - {bbox, speed: {normal, hard}, state, dir, keep_y_speed}: what InitEnemy sets before the init
 ;                   routine. bbox {x, y, w, h} is the collision box from the object position: the build adds
@@ -110,7 +122,7 @@
 ;
 ; Generated symbols: STATE_<draw method>_<state>, ObjectFrameStart, ObjectFrames, ObjectAnimMask, ObjectFrameFlip,
 ; ObjectFrameAttr and ATTR_<bit>, ObjectPalette,
-; ObjectFlags and OBJFLAG_<flag>,
+; ObjectFlags, ObjectFlags2, ObjectFlags3 and OBJFLAG*_<flag>, StompPoints, DefeatPoints, DemoteTo,
 ; the object JumpEngine tables, METASPRITE_<name>, <object>_PALETTE, METASPRITES_COUNT, METASPRITE_<id>_BANK and the Metasprite*Table* tables.
 
 .segment "METASPRITE"
