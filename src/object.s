@@ -278,17 +278,20 @@ settingsTables.objectPalettes(a);
 ;$03 - extended right boundary position
 
 OffscreenBoundsCheck:
-          lda Enemy_ID,x          ;check for cheep-cheep object
-          cmp #FlyingCheepCheep   ;branch to leave if found
-          beq ExScrnBd
+          ldy Enemy_ID,x          ;branch to leave if never erased offscreen
+          lda ObjectFlags3,y      ;(vanilla: flying cheep-cheep)
+          and #OBJFLAG3_NO_OFFSCREEN_KILL
+          bne ExScrnBd
+          lda ObjectFlags3,y      ;check for early despawn (hammer bro, piranha plant)
+          and #OBJFLAG3_EARLY_DESPAWN
+          beq :+
           lda ScreenLeft_X_Pos    ;get horizontal coordinate for left side of screen
-          ldy Enemy_ID,x
-          cpy #HammerBro          ;check for hammer bro object
-          beq LimitB
-          cpy #PiranhaPlant       ;check for piranha plant object
-          bne ExtendLB            ;these two will be erased sooner than others if too far left
-LimitB:   adc #$38                ;add 56 pixels to coordinate if hammer bro or piranha plant
-ExtendLB: sbc #$48                ;subtract 72 pixels regardless of enemy object
+          sec                     ;vanilla's carry was set here by the id compare
+          adc #$38                ;add 57 pixels to coordinate so these are erased sooner
+          jmp ExtendLB
+:         lda ScreenLeft_X_Pos
+          cpy #$0d                ;vanilla quirk: the carry of its "cpy #PiranhaPlant" moves the boundary
+ExtendLB: sbc #$48                ;a pixel further left for ids below $0d. Subtract 72 pixels
           sta R1                  ;store result here
           lda ScreenLeft_PageLoc
           sbc #$00                ;subtract borrow from page location of left side
@@ -312,14 +315,9 @@ ExtendLB: sbc #$48                ;subtract 72 pixels regardless of enemy object
           lda Enemy_State,x       ;if at this point, enemy is offscreen to the right, so check
           cmp #$05                ;if in state used by spiny's egg, do not erase
           beq ExScrnBd
-          cpy #PiranhaPlant       ;if piranha plant, do not erase
-          beq ExScrnBd
-          cpy #FlagpoleFlagObject ;if flagpole flag, do not erase
-          beq ExScrnBd
-          cpy #StarFlagObject     ;if star flag, do not erase
-          beq ExScrnBd
-          cpy #JumpspringObject   ;if jumpspring, do not erase
-          beq ExScrnBd            ;erase all others too far to the right
+          lda ObjectFlags3,y      ;do not erase if flagged (vanilla: piranha plant, flagpole flag,
+          and #OBJFLAG3_NO_RIGHT_DESPAWN ;star flag, jumpspring)
+          bne ExScrnBd            ;erase all others too far to the right
 TooFar:   jmp EraseEnemyObject    ;erase object if necessary
 ExScrnBd: rts ; TODO check this RTS can be removed                     ;leave
 
@@ -1050,10 +1048,12 @@ FallE: jsr MoveD_EnemyVertically  ;do a sub here to move enemy downwards
        beq MEHor                  ;if found, branch to move enemy horizontally
        and #%01000000             ;check for d6 set
        beq SteadM                 ;if not set, branch to something else
-       lda Enemy_ID,x
-       cmp #PowerUpObject         ;check for power-up object
-       beq SteadM
-       bne SlowM                  ;if any other object where d6 set, jump to set Y
+       ldy Enemy_ID,x             ;check for no fall slow (power-up)
+       lda ObjectFlags3,y
+       ldy #$00
+       and #OBJFLAG3_NO_FALL_SLOW
+       bne SteadM
+       beq SlowM                  ;if any other object where d6 set, jump to set Y
 MEHor: jmp MoveEnemyHorizontally  ;jump here to move enemy horizontally for <> $2e and d6 set
 
 SlowM:  ldy #$01                  ;if branched here, increment Y to slow horizontal movement

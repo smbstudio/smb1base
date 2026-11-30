@@ -113,6 +113,9 @@ function generateSettings(a, settingsText) {
     objectDraw: a => emitJumpTable(a, objects.draw),
     objectPalettes: a => { a.label("ObjectPalette"); a.byte(objects.palettes); },
     objectFlags: a => { a.label("ObjectFlags"); a.byte(objects.flags); },
+    objectTables: a => {
+      for (const [name, values] of Object.entries(objects.tables)) { a.label(name); a.byte(values); }
+    },
     boundBoxes: a => { a.label("BoundBoxCtrlData"); a.byte(objects.boundBoxes.flat()); },
     objectSpawn: a => {
       for (const [name, values] of Object.entries(objects.spawn)) { a.label(name); a.byte(values); }
@@ -245,14 +248,30 @@ function generateObjects(a, settings) {
   const INIT_COUNT = 0x37, RUN_COUNT = 0x36;
   // ObjectFlags bits, set by an object's "flags" (lower case names). Bit 0 has to stay normal: some checks lsr it
   // into the carry. Each flag answers what vanilla asked with an id or id range compare:
-  //   low_stomp     - stomped with no height check, and a stomp makes a shell instead of demoting (vanilla id < 7 / < 9)
+  //   stomp_from_above - also stomped while the player isn't falling, when the player is 12 pixels above it
+  //                   (vanilla id >= 7: the fliers and swimmers)
   //   walker        - lands on blocks and turns around on bumps (vanilla id < 7, spiny, jumping paratroopa, power-up)
   //   demote        - a shell, fireball or star turns it into a koopa (and #1 of the id); vanilla ids $0e-$10
   //   fireproof     - fireballs hit it without hurting it (buzzy beetle, bullet bill, podoboo)
   //   squish        - goomba: stomped flat, then harmless, 100 points, killed by a bumped block
   //   fireball_pass - fireballs pass through it (vanilla ids $24-$2a, the large platforms)
   //   ledge_turn    - red koopa: turns around at ledges
-  for (const [name, bit] of Object.entries(FLAGS)) a.assign(`OBJFLAG_${name}`, bit);
+  // ObjectFlags2 (OBJFLAG2_*) and ObjectFlags3 (OBJFLAG3_*), more vanilla id checks:
+  //   spiky             - spiny, piranha plant, podoboo, bowser, bowser flame: hurts the player when stomped
+  //   shell             - koopas, buzzy beetle: stunned, it's a shell the player kicks; kicked (state $06 and up),
+  //                       it kills other enemies. Without it a touch is always a stomp check
+  //   no_enemy_collide  - lakitu, piranha plant: other enemies and shells pass through it
+  //   despawn_on_defeat - piranha plant: a shell, star or fireball erases it instead of knocking it out. Vanilla
+  //                       moved it 25 pixels down into its pipe, hidden but still holding the slot
+  //   float_stun        - blooper: rises slowly when stunned
+  //   keep_dir_on_stun  - bullet bills: keep their direction when stunned
+  //   no_fall_slow      - power-up: not slowed down while falling
+  //   no_offscreen_kill - flying cheep cheep: never erased for leaving the screen
+  //   early_despawn     - hammer bro, piranha plant: erased 56 pixels sooner past the left edge
+  //   no_right_despawn  - piranha plant, flagpole flag, star flag, jumpspring: not erased past the right edge
+  FLAG_TABLES.forEach((flags, i) => {
+    for (const [name, bit] of Object.entries(flags)) a.assign(`OBJFLAG${i ? i + 1 : ""}_${name}`, bit);
+  });
   for (const [name, bit] of Object.entries(SPAWN_BITS)) a.assign(`SPAWN_${name}`, bit);
   const CYCLES = [2, 4, 8, 16, 32, 64, 128, 256];
   for (const [name, bit] of Object.entries(FRAME_ATTRS)) a.assign(`ATTR_${name}`, bit);
@@ -301,7 +320,7 @@ function generateObjects(a, settings) {
     draws.set(draw.name, draw);
   });
 
-  const behaviors = new Map(), bits = new Map(), spawns = new Map();
+  const behaviors = new Map(), bits = new Map(), spawns = new Map(), scores = new Map();
   // The values InitEnemy sets before the init routine runs. A value left out keeps what the slot held
   const checkSpawn = (spawn, fail) => {
     const byte = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
@@ -322,13 +341,17 @@ function generateObjects(a, settings) {
     if (spawn.keep_y_speed !== undefined && typeof spawn.keep_y_speed !== "boolean") fail("spawn: keep_y_speed must be true or false");
     return spawn;
   };
+  // Returns the bits for each flag table
   const checkFlags = (flags, fail) => {
     if (!Array.isArray(flags)) fail("flags must be an array");
+    const table = flag => FLAG_TABLES.findIndex(t => Object.hasOwn(t, String(flag).toUpperCase()));
     for (const flag of flags) {
-      if (flag === "normal" || flag !== String(flag).toLowerCase() || !Object.hasOwn(FLAGS, String(flag).toUpperCase())) fail(`unknown flag ${JSON.stringify(flag)}`);
+      if (flag === "normal" || flag !== String(flag).toLowerCase() || table(flag) < 0) fail(`unknown flag ${JSON.stringify(flag)}`);
     }
     if (new Set(flags).size !== flags.length) fail("duplicate flag");
-    return flags.reduce((sum, flag) => sum | FLAGS[flag.toUpperCase()], 0);
+    const bytes = FLAG_TABLES.map(() => 0);
+    for (const flag of flags) bytes[table(flag)] |= FLAG_TABLES[table(flag)][flag.toUpperCase()];
+    return bytes;
   };
   list("behaviors", "behaviors").forEach((behavior, index) => {
     const fail = message => { throw new Error(`project_settings.json behavior ${index + 1} (${behavior?.name}): ${message}`); };
@@ -387,7 +410,19 @@ function generateObjects(a, settings) {
     if (behavior.fixed_id !== undefined && behavior.fixed_id !== object.id) {
       fail(`behavior ${behavior.name} only works with id $${behavior.fixed_id.toString(16)}: its code checks for that id`);
     }
-    bits.set(object.id, checkFlags(object.flags ?? behavior.flags ?? [], fail) | (behavior.normal ? FLAGS.NORMAL : 0));
+    const flagBytes = checkFlags(object.flags ?? behavior.flags ?? [], fail);
+    flagBytes[0] |= behavior.normal ? FLAGS.NORMAL : 0;
+    bits.set(object.id, flagBytes);
+    // SetupFloateyNumber values. Stomp points also mean a stomp kills it (instead of a shell or demotion)
+    const points = object.points ?? {};
+    if (points === null || typeof points !== "object" || Array.isArray(points)
+      || Object.keys(points).some(k => !["stomp", "defeat"].includes(k))) fail("points must be an object with stomp and defeat");
+    for (const [key, value] of Object.entries(points)) {
+      if (!Object.hasOwn(POINTS, value)) fail(`points: ${key} must be one of ${Object.keys(POINTS).join(", ")}`);
+    }
+    scores.set(object.id, { stomp: POINTS[points.stomp] ?? 0, defeat: POINTS[points.defeat ?? 200] });
+    if (object.demote_to !== undefined && !isName(object.demote_to)) fail("demote_to must be an object name");
+    if (flagBytes[0] & FLAGS.DEMOTE && object.demote_to === undefined) fail("the demote flag needs demote_to");
     const spawn = object.spawn ?? behavior.spawn;
     if (spawn !== undefined) spawns.set(object.id, checkSpawn(spawn, fail));
     // The draw method belongs to the object, so changing the behavior keeps the object's look. A behavior that
@@ -422,6 +457,17 @@ function generateObjects(a, settings) {
       if (value.facing !== undefined && !Object.hasOwn(STATE_FACINGS, value.facing)) fail(`state ${state.name}: facing must be left or right`);
     }
   });
+
+  // What a stomp (without shell, squish or stomp points) or a demote turns the object into. Default: itself
+  const nameToId = new Map([...byId.values()].flatMap(o => [o.name, ...(o.aliases ?? [])].map(n => [n, o.id])));
+  const demotes = new Map();
+  for (const object of byId.values()) {
+    if (object.demote_to === undefined) continue;
+    if (!nameToId.has(object.demote_to)) {
+      throw new Error(`project_settings.json object ${object.name}: demote_to: unknown object ${JSON.stringify(object.demote_to)}`);
+    }
+    demotes.set(object.id, nameToId.get(object.demote_to));
+  }
 
   // BoundBoxCtrlData: the vanilla boxes keep their index, as code sets them by number. Each object box that
   // isn't one of them is added, and its index goes to SpawnBBox. BoundingBoxCore multiplies the index by 4
@@ -460,7 +506,17 @@ function generateObjects(a, settings) {
     }),
     // OR'd into the sprite attributes by RunNormalEnemies before drawing
     palettes: ids(0, count).map(o => o?.palette ?? 0),
-    flags: ids(0, Math.max(INIT_COUNT, count)).map(o => o ? bits.get(o.id) : 0),
+    flags: ids(0, Math.max(INIT_COUNT, count)).map(o => o ? bits.get(o.id)[0] : 0),
+    // Per id tables read by collision and object code, covering every id that can reach the init table
+    tables: (() => {
+      const all = Array.from({ length: Math.max(INIT_COUNT, count) }, (_, id) => id);
+      return {
+        ...Object.fromEntries(FLAG_TABLES.slice(1).map((_, i) => [`ObjectFlags${i + 2}`, all.map(id => bits.get(id)?.[i + 1] ?? 0)])),
+        StompPoints: all.map(id => scores.get(id)?.stomp ?? 0),
+        DefeatPoints: all.map(id => scores.get(id)?.defeat ?? POINTS[200]),
+        DemoteTo: all.map(id => demotes.get(id) ?? id),
+      };
+    })(),
     boundBoxes,
     // InitEnemy's tables. SpawnCtrl is 0 for objects without spawn values (the dir bits are never 0 otherwise),
     // and covers every id that can reach the init table. The others stop after the last object with spawn values
@@ -509,7 +565,14 @@ const VANILLA_BOUND_BOXES = [
 // SpawnCtrl bits, see InitEnemy. DIR is the Enemy_MovingDir, X_SPEED and STATE set those, Y_SPEED clears the
 // vertical speed and force (InitVStf)
 const SPAWN_BITS = { DIR: 0x03, X_SPEED: 0x04, STATE: 0x08, Y_SPEED: 0x10 };
-const FLAGS = { NORMAL: 1, LOW_STOMP: 2, WALKER: 4, DEMOTE: 8, FIREPROOF: 16, SQUISH: 32, FIREBALL_PASS: 64, LEDGE_TURN: 128 };
+const FLAGS = { NORMAL: 1, STOMP_FROM_ABOVE: 2, WALKER: 4, DEMOTE: 8, FIREPROOF: 16, SQUISH: 32, FIREBALL_PASS: 64, LEDGE_TURN: 128 };
+const FLAGS2 = {
+  SPIKY: 1, SHELL: 4, NO_ENEMY_COLLIDE: 8, DESPAWN_ON_DEFEAT: 16, FLOAT_STUN: 32, KEEP_DIR_ON_STUN: 64,
+};
+const FLAGS3 = { NO_FALL_SLOW: 1, NO_OFFSCREEN_KILL: 2, EARLY_DESPAWN: 4, NO_RIGHT_DESPAWN: 8 };
+const FLAG_TABLES = [FLAGS, FLAGS2, FLAGS3];
+// Points to SetupFloateyNumber values
+const POINTS = { 100: 1, 200: 2, 400: 3, 500: 4, 800: 5, 1000: 6, 2000: 7, 4000: 8, 5000: 9, 8000: 10 };
 
 // Per state options of objects: "flip" and "y_offset" go to EnemyVerticalFlip (MSPR_VERTICAL_FLIP and
 // MetaspriteOffset), "oam" flip and "facing" to the FRAME_ATTRS bits
