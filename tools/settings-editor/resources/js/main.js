@@ -319,6 +319,7 @@ function field(rawSchema, parent, key) {
   if (s.format === "object-behavior") return behaviorSelect(parent);
   if (s.format === "object-draw") return drawSelect(parent);
   if (s.format === "object-states") return statesEditor(parent);
+  if (s.format === "object-bbox") return bboxEditor(value);
   if (s.type === "object") return objectEditor(s, value);
   if (s.type === "array") return arrayEditor(s, parent, key);
   // The only read only text is the area type name, which is lowercase in the file
@@ -356,7 +357,7 @@ const drawMethodOf = object => data.draw_methods.find(d => d.name === (object.dr
 const drawFixed = behavior => behavior && !behavior.normal && behavior.draw !== undefined;
 const drawUsed = behavior => behavior && (behavior.normal || behavior.draw !== undefined);
 
-// Picking a behavior sets its vanilla flags. The look stays, unless the behavior's own code needs another draw method.
+// Picking a behavior sets its vanilla flags and spawn values. The look stays, unless the behavior's own code needs another draw method.
 function behaviorSelect(object) {
   const choices = data.behaviors.filter(b => b.fixed_id === undefined || b.fixed_id === object.id);
   const select = el("select", { onchange: () => { setBehavior(object, select.value); check(); draw(); } },
@@ -364,7 +365,7 @@ function behaviorSelect(object) {
     ...choices.map(b => el("option", { value: b.name, textContent: title(b.name) })));
   select.value = object.behavior ?? "";
   const behavior = behaviorOf(object);
-  const code = behavior && [`init ${behavior.init}`, ...(behavior.run ? [`run ${behavior.run}`] : []), `update ${behavior.update}`].join(", ");
+  const code = behavior && [...(behavior.init ? [`init ${behavior.init}`] : []), ...(behavior.run ? [`run ${behavior.run}`] : []), `update ${behavior.update}`].join(", ");
   const help = behavior && el("div", { className: "help", textContent: [behavior.description, code].filter(Boolean).join(". ") });
   return el("div", {}, select, help);
 }
@@ -375,6 +376,7 @@ function setBehavior(object, name) {
   object.behavior = name;
   const behavior = behaviorOf(object);
   object.flags = [...behavior.flags ?? []];
+  if (behavior.spawn) object.spawn = structuredClone(behavior.spawn); else delete object.spawn;
   if (drawFixed(behavior) || behavior.normal && (forced || !object.draw)) setDraw(object, behavior.draw);
   // Objects drawn with states are previewed with their first state
   if (drawUsed(behavior) && drawMethodOf(object)) delete object.preview;
@@ -462,6 +464,24 @@ function statesEditor(object) {
   return box;
 }
 
+// A spawn bounding box over the object's first frame. A behavior's box is shown on its first object
+function bboxEditor(box) {
+  const owner = v => v.spawn?.bbox === box;
+  const behavior = data.behaviors.find(owner);
+  const object = data.objects.find(owner) ?? (behavior && data.objects.find(o => o.behavior === behavior.name));
+  const picture = preview(4, () => bboxImage(object, box));
+  const input = key => el("input", { type: "number", min: 0, max: 255, size: 3, value: box[key],
+    title: resolve(schema.$defs.boundingBox, schema).properties[key].description ?? "", oninput: e => {
+      if (e.target.value === "") return;
+      box[key] = Number(e.target.value);
+      check();
+      picture.paint();
+    } });
+  // The picture goes below the inputs: it grows with the box, which would move them while typing
+  return el("div", {}, el("span", { className: "inline" }, ...["x", "y", "w", "h"].map(key => el("label", {}, `${key} `, input(key)))),
+    el("div", {}, picture));
+}
+
 // The picture shown next to a metatile id
 function metatilePreview(parent, key) {
   const metatile = () => data.metatiles.find(m => m.id === parent[key]);
@@ -530,7 +550,9 @@ function objectEditor(s, value) {
     // An object's draw select has a None choice, so the row is always shown and never removed
     const drawRow = currentTab === "objects" && key === "draw";
     if (!Object.hasOwn(value, key) && !drawRow) { missing.push([key, child]); continue; }
-    const optional = !s.required?.includes(key) && !drawRow && !requiredByBuild(value, key);
+    // Spawn values come and go with the behavior (behaviorSelect), not by hand
+    const spawnRow = currentTab === "objects" && key === "spawn";
+    const optional = !s.required?.includes(key) && !drawRow && !spawnRow && !requiredByBuild(value, key);
     const remove = optional && button("Remove", () => { delete value[key]; check(); draw(); }, { className: "small" });
     const editor = field(childSchema, value, key);
     box.append(row(key, child, editor, remove || null));

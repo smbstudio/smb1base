@@ -1946,19 +1946,10 @@ ChkUnderEnemy:
 
 ;this data added to relative coordinates of sprite objects
 ;stored in order: left edge, top edge, right edge, bottom edge
-BoundBoxCtrlData:
-  .byte $02, $08, $0e, $20  ; big mario
-  .byte $03, $14, $0d, $20  ; small mario
-  .byte $02, $14, $0e, $20  ; big mario crouching
-  .byte $02, $09, $0e, $15
-  .byte $00, $00, $18, $06
-  .byte $00, $00, $20, $0d
-  .byte $00, $00, $30, $0d
-  .byte $00, $00, $08, $08
-  .byte $06, $04, $0a, $08
-  .byte $03, $0e, $0d, $14
-  .byte $00, $02, $10, $15
-  .byte $04, $04, $0c, $1c
+;generated: the vanilla boxes, then the object spawn boxes in project_settings.json that aren't one of them
+.jsbegin
+settingsTables.boundBoxes(a);
+.jsend
 
 GetFireballBoundBox:
       txa         ;add seven bytes to offset
