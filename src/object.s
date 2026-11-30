@@ -385,7 +385,28 @@ MoveComposed:
 
 VerticalMode:
   jsr JumpEngine             ;gravity isn't in here, its objects never run MoveComposed
-  .word NoMoveCode, NoMoveCode, MoveJ_EnemyVertically, MoveYOscillate, MoveYSway
+  .word NoMoveCode, NoMoveCode, MoveYBounce, MoveYOscillate, MoveYSway
+
+;--------------------------------
+; The Move* option tables are per id, from the movement options in project_settings.json (MOVE_OPTIONS)
+
+; Gravity (MoveNormalEnemy): MoveYForce and MoveYMax. Spiny's egg falls the vanilla way
+MoveYGravity:
+  lda Enemy_State,x
+  cmp #$05
+  bne MoveYBounce
+    jmp MoveD_EnemyVertically
+
+; Bounce: the jump itself is EnemyJump (MoveYArg1)
+MoveYBounce:
+  ldy Enemy_ID,x
+  lda MoveYForce,y
+  sta R0
+  lda MoveYMax,y
+  inx
+  jsr ImposeGravitySprObj
+  ldx ObjectOffset
+  rts
 
 ;--------------------------------
 MoveXOscillate:
@@ -395,7 +416,9 @@ MoveXOscillate:
   sta XMovePrimaryCounter,x
   lda XOscSecondaryCounter,x
   sta XMoveSecondaryCounter,x
-  jsr XMoveCntr_GreenPTroopa ;do sub to increment primary and secondary counters
+  ldy Enemy_ID,x
+  lda MoveXArg,y             ;the speed at the middle of the swing
+  jsr XMoveCntr_Platform     ;do sub to increment primary and secondary counters
   jsr MoveWithXMCntrs        ;do sub to move accordingly, and horizontally
   lda XMovePrimaryCounter,x
   sta XOscPrimaryCounter,x
@@ -408,12 +431,14 @@ MoveXOscillate:
 ;--------------------------------
 ; Vertical sway (vanilla green flying paratroopa): a pixel up or down every fourth frame
 MoveYSway:
+        ldy Enemy_ID,x
+        lda FrameCounter
+        and MoveYArg1,y            ;move every interval frames (a mask, vanilla %11)
+        bne NoMGPT
+        lda FrameCounter
+        and MoveYArg2,y            ;check the turn bit of the frame counter (vanilla d6)
         ldy #$01                   ;set Y to move down
-        lda FrameCounter
-        and #%00000011             ;check frame counter 2 LSB for any bits set
-        bne NoMGPT                 ;branch to leave if set to move up/down every fourth frame
-        lda FrameCounter
-        and #%01000000             ;check frame counter for d6 set
+        cmp #$00
         bne YSway                  ;branch to move down if set
         ldy #$ff                   ;otherwise set Y to move up
 YSway:  sty R0                     ;store adder here
@@ -1082,7 +1107,7 @@ MoveNormalEnemy:
        beq FallE                  ;if enemy in state used by spiny's egg, go ahead here
        cmp #$03
        bcs ReviveStunned          ;if enemy in states $03 or $04, skip ahead to yet another part
-FallE: jsr MoveD_EnemyVertically  ;do a sub here to move enemy downwards
+FallE: jsr MoveYGravity           ;do a sub here to move enemy downwards
        ldy #$00
        lda Enemy_State,x          ;check for enemy state $02
        cmp #$02
@@ -2893,14 +2918,16 @@ MoveRedPTroopaUp:
       ldy #$01            ;set Y to move upwards
 
 MoveRedPTroopa:
-      inx                 ;increment X for enemy offset
-      lda #$03
+      sty R3
+      ldy Enemy_ID,x
+      lda MoveYForce,y
       sta R0              ;set downward movement amount here
-      lda #$06
+      lda MoveYArg1,y
       sta R1              ;set upward movement amount here
-      lda #$02
+      lda MoveYMax,y
       sta R2              ;set maximum speed here
-      tya                 ;set movement direction in A, and
+      inx                 ;increment X for enemy offset
+      lda R3              ;set movement direction in A, and
       jmp RedPTroopaGrav  ;jump to move this thing
 
 ;-------------------------------------------------------------------------------------
@@ -3148,13 +3175,13 @@ InitMoveModes:
 : lda MoveVertical,y
   cmp #MOVE_V_OSCILLATE
   bne :++
-    ldy #$30                    ;load central position adder for 48 pixels down
     lda Enemy_Y_Position,x      ;set vertical coordinate into location to
     sta YOscOrigPos,x           ;be used as original vertical coordinate
-    bpl :+                      ;if vertical coordinate < $80
-      ldy #$e0                  ;if => $80, load position adder for 32 pixels up
-:   tya                         ;send central position adder to A
-    clc                         ;(vanilla's carry was clear from JumpEngine's asl)
+    asl                         ;carry: in the lower half of the screen
+    lda MoveYArg2,y             ;load central position adder (vanilla 48 pixels down)
+    bcc :+
+      lda MoveYArg3,y           ;lower half, the other adder (vanilla 32 pixels up)
+:   clc                         ;(vanilla's carry was clear from JumpEngine's asl)
     adc Enemy_Y_Position,x      ;add to current vertical coordinate
     sta YOscCenterPos,x         ;store as central vertical coordinate
 : rts

@@ -361,15 +361,29 @@ function generateObjects(a, settings) {
       }
       return MOVE_MODULES[movement.module].init;
     }
-    if (Object.keys(movement).some(k => !["vertical", "horizontal"].includes(k))) fail("movement: only vertical and horizontal, or module");
+    if (Object.keys(movement).some(k => !["vertical", "horizontal", "y", "x"].includes(k))) fail("movement: only vertical, horizontal, y and x, or module");
     if (!MOVE_VERTICAL.includes(movement.vertical)) fail(`movement: vertical must be one of ${MOVE_VERTICAL.join(", ")}`);
     if (!MOVE_HORIZONTAL.includes(movement.horizontal)) fail(`movement: horizontal must be one of ${MOVE_HORIZONTAL.join(", ")}`);
+    for (const [key, axis] of [["y", "vertical"], ["x", "horizontal"]]) {
+      if (movement[key] !== undefined) checkMoveOptions(movement[key], axis, movement[axis], false, m => fail(`movement: ${key}: ${m}`));
+    }
     // MoveNormalEnemy moves walkers on both axes, slowing them down while they fall
     if (movement.vertical === "gravity" && movement.horizontal !== "constant") fail("movement: gravity only works with horizontal constant");
     return movement.vertical === "oscillate" || movement.horizontal === "oscillate" ? "InitMoveModes" : undefined;
   };
+  // The movement options of game.enemy_movement, the defaults of every object with that mode
+  const moveDefaults = settings.game?.enemy_movement;
+  {
+    const fail = m => { throw new Error(`project_settings.json game.enemy_movement: ${m}`); };
+    if (moveDefaults === null || typeof moveDefaults !== "object") fail("must be an object");
+    for (const axis of ["vertical", "horizontal"]) {
+      const modes = Object.keys(MOVE_OPTIONS[axis]).filter(m => m !== "none");
+      if (Object.keys(moveDefaults[axis] ?? {}).some(m => !modes.includes(m))) fail(`${axis}: only ${modes.join(", ")}`);
+      for (const mode of modes) checkMoveOptions(moveDefaults[axis]?.[mode], axis, mode, true, m => fail(`${axis}.${mode}: ${m}`));
+    }
+  }
   // Returns the bits for each flag table
-  const checkFlags = (flags, fail) => {
+  const checkFlags =(flags, fail) => {
     if (!Array.isArray(flags)) fail("flags must be an array");
     const table = flag => FLAG_TABLES.findIndex(t => Object.hasOwn(t, String(flag).toUpperCase()));
     for (const flag of flags) {
@@ -392,6 +406,7 @@ function generateObjects(a, settings) {
       if (behavior.update !== undefined) fail("normal enemies pick a movement instead of an update routine");
       const init = checkMovement(behavior.movement, fail);
       if (init && behavior.init !== undefined) fail(`the movement runs ${init} when the object spawns, so the behavior can't have an init routine`);
+      if (behavior.movement.horizontal === "constant" && behavior.spawn?.speed !== undefined) fail("spawn: the constant movement sets the X speed (movement.x)");
     } else {
       if (!isName(behavior.update)) fail("update must be an asm routine name");
       if (behavior.movement !== undefined) fail("only normal enemies have a movement");
@@ -461,6 +476,17 @@ function generateObjects(a, settings) {
     if (flagBytes[0] & FLAGS.DEMOTE && object.demote_to === undefined) fail("the demote flag needs demote_to");
     const spawn = object.spawn ?? behavior.spawn;
     if (spawn !== undefined) spawns.set(object.id, checkSpawn(spawn, fail));
+    // The object's own vertical and horizontal modes replace its behavior's. A module is bespoke code for the behavior
+    if (object.movement !== undefined) {
+      if (!behavior.normal) fail("only normal enemies have a movement");
+      if (behavior.movement.module !== undefined) fail(`behavior ${behavior.name} moves with the ${behavior.movement.module} module, its objects can't pick a movement`);
+      if (object.movement?.module !== undefined) fail("movement: an object picks vertical and horizontal, not a module");
+      const init = checkMovement(object.movement, fail);
+      if (init && behavior.init !== undefined) fail(`the movement runs ${init} when the object spawns, but behavior ${behavior.name} has its own init routine`);
+    }
+    if ((object.movement ?? behavior.movement)?.horizontal === "constant" && spawn?.speed !== undefined) {
+      fail("spawn: the constant movement sets the X speed (movement.x)");
+    }
     // The draw method belongs to the object, so changing the behavior keeps the object's look. A behavior that
     // draws nothing leaves the object's draw method and states unused, kept for switching back
     if (object.draw !== undefined && !draws.has(object.draw)) fail(`unknown draw method ${JSON.stringify(object.draw)}`);
@@ -505,7 +531,7 @@ function generateObjects(a, settings) {
     demotes.set(object.id, nameToId.get(object.demote_to));
     // Demoting changes the id without running the init code
     const target = byId.get(nameToId.get(object.demote_to));
-    const movement = behaviors.get(target.behavior).movement;
+    const movement = target.movement ?? behaviors.get(target.behavior).movement;
     if (movement && checkMovement(movement, () => {})) {
       throw new Error(`project_settings.json object ${object.name}: demote_to: ${target.name}'s movement needs init code, which a demote doesn't run`);
     }
@@ -527,10 +553,17 @@ function generateObjects(a, settings) {
   const label = sym => ({ op: "sym", sym });
   const ids = (from, to) => Array.from({ length: to - from }, (_, i) => byId.get(from + i));
   const behaviorOf = object => object && behaviors.get(object.behavior);
-  const movementOf = object => behaviorOf(object)?.movement;
+  const movementOf = object => object?.movement ?? behaviorOf(object)?.movement;
+  // A movement option of the object's mode on an axis: the object's, else its behavior's when that has the same
+  // mode, else game.enemy_movement's. Undefined when the object doesn't move with that mode
+  const optionOf = (object, axis, mode, key) => {
+    const movement = movementOf(object), own = behaviorOf(object)?.movement, k = axis === "vertical" ? "y" : "x";
+    if (movement?.[axis] !== mode) return undefined;
+    return movement[k]?.[key] ?? (own?.[axis] === mode ? own[k]?.[key] : undefined) ?? moveDefaults[axis][mode][key];
+  };
   const initOf = object => {
-    const behavior = behaviorOf(object);
-    return behavior?.init ?? (behavior?.movement && checkMovement(behavior.movement, () => {})) ?? "NoInitCode";
+    const movement = movementOf(object);
+    return behaviorOf(object)?.init ?? (movement && checkMovement(movement, () => {})) ?? "NoInitCode";
   };
   // EnemyMovementSubs entry of a normal enemy
   const moverOf = movement => movement.module !== undefined ? MOVE_MODULES[movement.module].update
@@ -546,7 +579,7 @@ function generateObjects(a, settings) {
     // EnemyMovementSubs, called from the run routine of normal enemies and behaviors with one
     movement: ids(0, count).map(o => {
       const behavior = behaviorOf(o);
-      return label(behavior?.normal ? moverOf(behavior.movement) : behavior?.run ? behavior.update : "NoMoveCode");
+      return label(behavior?.normal ? moverOf(movementOf(o)) : behavior?.run ? behavior.update : "NoMoveCode");
     }),
     draw: ids(0, count).map(o => {
       const behavior = behaviorOf(o);
@@ -572,6 +605,22 @@ function generateObjects(a, settings) {
             : MOVE_VERTICAL.indexOf(movement.vertical);
         }),
         MoveHorizontal: all.map(id => MOVE_HORIZONTAL.indexOf(movementOf(byId.get(id))?.horizontal ?? "none")),
+        // The movement options. Ids without the mode get the vanilla value, as some code is shared: hammer bro and
+        // power-ups move with MoveNormalEnemy (MoveYForce, MoveYMax) and the star jumps with EnemyJump (MoveYArg1)
+        ...(() => {
+          const v = (id, mode, key) => optionOf(byId.get(id), "vertical", mode, key);
+          const h = (id, mode, key) => optionOf(byId.get(id), "horizontal", mode, key);
+          return {
+            MoveYForce: all.map(id => v(id, "gravity", "force") ?? v(id, "bounce", "force") ?? v(id, "oscillate", "down_force") ?? 0x3d),
+            MoveYMax: all.map(id => v(id, "gravity", "max_speed") ?? v(id, "bounce", "max_speed") ?? v(id, "oscillate", "max_speed") ?? 3),
+            // Sway reads a frame counter mask
+            MoveYArg1: all.map(id => (v(id, "bounce", "jump_speed") ?? v(id, "oscillate", "up_force")
+              ?? (v(id, "sway", "interval") ?? -2) - 1) & 0xff),
+            MoveYArg2: all.map(id => v(id, "oscillate", "below") ?? v(id, "sway", "turn") ?? 0),
+            MoveYArg3: all.map(id => -(v(id, "oscillate", "above") ?? 0) & 0xff),
+            MoveXArg: all.map(id => h(id, "oscillate", "max_speed") ?? 0),
+          };
+        })(),
       };
     })(),
     boundBoxes,
@@ -579,15 +628,17 @@ function generateObjects(a, settings) {
     // and covers every id that can reach the init table. The others stop after the last object with spawn values
     spawn: (() => {
       const last = Math.max(-1, ...spawns.keys()) + 1;
-      const of = (to, value) => Array.from({ length: to }, (_, id) => spawns.has(id) ? value(spawns.get(id)) & 0xff : 0);
+      const of = (to, value) => Array.from({ length: to }, (_, id) => spawns.has(id) ? value(spawns.get(id), id) & 0xff : 0);
+      // The constant movement's X speed is set when the object spawns, in place of spawn.speed
+      const speed = (s, id, key, hardKey) => optionOf(byId.get(id), "horizontal", "constant", key) ?? s.speed?.[hardKey];
       return {
-        SpawnCtrl: of(Math.max(INIT_COUNT, count), s => STATE_FACINGS[s.dir ?? "left"]
-          | (s.speed ? SPAWN_BITS.X_SPEED : 0) | (s.state !== undefined ? SPAWN_BITS.STATE : 0)
+        SpawnCtrl: of(Math.max(INIT_COUNT, count), (s, id) => STATE_FACINGS[s.dir ?? "left"]
+          | (speed(s, id, "speed", "normal") !== undefined ? SPAWN_BITS.X_SPEED : 0) | (s.state !== undefined ? SPAWN_BITS.STATE : 0)
           | (s.keep_y_speed ? 0 : SPAWN_BITS.Y_SPEED)),
         SpawnBBox: Array.from({ length: last }, (_, id) => boxIndex.get(id) ?? 0),
         SpawnState: of(last, s => s.state ?? 0),
-        SpawnSpeed: of(last, s => s.speed?.normal ?? 0),
-        SpawnSpeedHard: of(last, s => s.speed?.hard ?? 0),
+        SpawnSpeed: of(last, (s, id) => speed(s, id, "speed", "normal") ?? 0),
+        SpawnSpeedHard: of(last, (s, id) => speed(s, id, "hard_speed", "hard") ?? 0),
       };
     })(),
     // The draw method of each object the game draws with states
@@ -629,7 +680,7 @@ const FLAGS2 = {
 const FLAGS3 = { NO_FALL_SLOW: 1, NO_OFFSCREEN_KILL: 2, EARLY_DESPAWN: 4, NO_RIGHT_DESPAWN: 8, HATCH: 16, QUICK_REVIVE: 32 };
 const FLAG_TABLES = [FLAGS, FLAGS2, FLAGS3];
 
-// Normal enemy movement (behaviors[].movement): a vertical and a horizontal mode, or a module.
+// Normal enemy movement (behaviors[].movement, or objects[].movement in its place): a vertical and a horizontal mode, or a module.
 // The order is the MOVE_V_* / MOVE_H_* value, MoveComposed's jump tables follow it.
 //   gravity   - walker: falls, lands, gets stunned and revives (MoveNormalEnemy, which moves it horizontally too)
 //   bounce    - jumps again each time it lands (jumping paratroopa)
@@ -640,6 +691,43 @@ const FLAG_TABLES = [FLAGS, FLAGS2, FLAGS3];
 //   constant  - moves at Enemy_X_Speed
 const MOVE_VERTICAL = ["none", "gravity", "bounce", "oscillate", "sway"];
 const MOVE_HORIZONTAL = ["none", "constant", "oscillate"];
+// The options of each mode, [min, max] (pow2: a power of two up to 128). An object's movement.y and movement.x
+// hold the options of its vertical and horizontal mode, anything left out comes from its behavior when that has
+// the same mode, then from game.enemy_movement. Forces are in 1/256 pixels per frame, speeds in 1/16 pixels.
+//   gravity   - force: down force (vanilla $3d), max_speed: fall speed limit
+//   bounce    - force, max_speed as gravity, jump_speed: the vertical speed of each jump (negative is up)
+//   oscillate - vertical: down_force and up_force pull it toward the center, max_speed, below: pixels from its
+//               start to the center, above: the same in the lower half of the screen (where the center is above).
+//               horizontal: max_speed, the speed at the middle of a swing
+//   sway      - interval: frames between each pixel moved, turn: frames before it changes direction
+//   constant  - speed and hard_speed (primary hard mode): X speed set when it spawns, negative moves left
+const MOVE_OPTIONS = {
+  vertical: {
+    none: {},
+    gravity: { force: [0, 255], max_speed: [0, 127] },
+    bounce: { force: [0, 255], max_speed: [0, 127], jump_speed: [-128, 127] },
+    oscillate: { down_force: [0, 255], up_force: [0, 255], max_speed: [0, 127], below: [0, 127], above: [0, 128] },
+    sway: { interval: "pow2", turn: "pow2" },
+  },
+  horizontal: {
+    none: {},
+    constant: { speed: [-128, 127], hard_speed: [-128, 127] },
+    oscillate: { max_speed: [0, 127] },
+  },
+};
+// Checks the options of a mode, all of them when they're the defaults
+function checkMoveOptions(options, axis, mode, all, fail) {
+  const valid = MOVE_OPTIONS[axis][mode];
+  if (options === null || typeof options !== "object" || Array.isArray(options)) fail("must be an object");
+  for (const [key, value] of Object.entries(options)) {
+    const range = valid[key];
+    if (!range) fail(`${mode} has no option ${key}${Object.keys(valid).length ? `, only ${Object.keys(valid).join(", ")}` : ""}`);
+    const ok = range === "pow2" ? [1, 2, 4, 8, 16, 32, 64, 128].includes(value)
+      : Number.isInteger(value) && value >= range[0] && value <= range[1];
+    if (!ok) fail(`${key} must be ${range === "pow2" ? "a power of two up to 128" : `an integer in ${range[0]}-${range[1]}`}`);
+  }
+  if (all) for (const key of Object.keys(valid)) if (options[key] === undefined) fail(`missing ${key}`);
+}
 // Bespoke movement code. init runs after InitEnemy when the object spawns, update every frame
 const MOVE_MODULES = {
   hammer_bro: { init: "InitHammerBro", update: "ProcHammerBro" },

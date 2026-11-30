@@ -316,10 +316,25 @@ function field(rawSchema, parent, key) {
       ?? s.anyOf[0];
     return field(match, parent, key);
   }
+  // Speeds and forces are shown as numbers (speeds signed), stored as the hex byte
+  if (s.format === "signed-speed" || s.format === "subpixel-force") {
+    const [min, max] = s.format === "signed-speed" ? [-128, 127] : [0, 255];
+    const byte = parseInt(String(value).slice(1), 16);
+    const input = el("input", { type: "number", min, max, value: Number.isNaN(byte) ? "" : min < 0 ? byte << 24 >> 24 : byte });
+    input.oninput = () => {
+      const n = Number(input.value);
+      const ok = input.value !== "" && Number.isInteger(n) && n >= min && n <= max;
+      input.classList.toggle("invalid", !ok);
+      if (ok) set("$" + (n & 0xff).toString(16).toUpperCase().padStart(2, "0"));
+    };
+    return input;
+  }
   if (s.format === "object-behavior") return behaviorSelect(parent);
+  if (s.format === "object-movement") return movementSelect(parent);
   if (s.format === "object-draw") return drawSelect(parent);
   if (s.format === "object-states") return statesEditor(parent);
   if (s.format === "object-bbox") return bboxEditor(value);
+  if (s.format === "compact") return compactEditor(s, value);
   if (s.type === "object") return objectEditor(s, value);
   if (s.type === "array") return arrayEditor(s, parent, key);
   // The only read only text is the area type name, which is lowercase in the file
@@ -365,15 +380,91 @@ function behaviorSelect(object) {
     ...choices.map(b => el("option", { value: b.name, textContent: title(b.name) })));
   select.value = object.behavior ?? "";
   const behavior = behaviorOf(object);
-  const code = behavior && [...(behavior.init ? [`init ${behavior.init}`] : []), ...(behavior.run ? [`run ${behavior.run}`] : []), ...(behavior.update ? [`update ${behavior.update}`] : []), ...(behavior.movement ? [`movement ${Object.values(behavior.movement).join(" + ")}`] : [])].join(", ");
+  const code = behavior && [...(behavior.init ? [`init ${behavior.init}`] : []), ...(behavior.run ? [`run ${behavior.run}`] : []), ...(behavior.update ? [`update ${behavior.update}`] : []), ...(behavior.movement?.module ? [`module ${behavior.movement.module}`] : [])].join(", ");
   const help = behavior && el("div", { className: "help", textContent: [behavior.description, code].filter(Boolean).join(". ") });
   return el("div", {}, select, help);
+}
+
+// X and Y movement modes of a normal enemy and their options. Stored on the object only when it differs from its
+// behavior: other modes, or options of its own. An option shows the behavior's value when the behavior has the same
+// mode, else the Game tab's, and is stored only when changed from that
+function movementSelect(object) {
+  const own = behaviorOf(object)?.movement ?? {};
+  if (own.module) return el("div", { className: "help", textContent: `Moves with the ${title(own.module).toLowerCase()} code of its behavior` });
+  const current = structuredClone(object.movement ?? { vertical: own.vertical, horizontal: own.horizontal });
+  const save = () => {
+    for (const key of ["y", "x"]) if (current[key] && !Object.keys(current[key]).length) delete current[key];
+    if (current.vertical === own.vertical && current.horizontal === own.horizontal && !current.y && !current.x) delete object.movement;
+    else object.movement = structuredClone(current);
+    check();
+  };
+  const pick = (axis, key, label) => {
+    const s = schema.$defs[axis === "vertical" ? "moveVertical" : "moveHorizontal"];
+    const mode = current[axis];
+    const select = el("select", { title: label, onchange: () => {
+      current[axis] = select.value;
+      delete current[key];   // the options belong to the old mode
+      save(); draw();
+    } }, ...s.enum.map((v, i) => el("option", { value: v, textContent: `${label}: ${s["x-enum-labels"][i].split(":")[0]}` })));
+    select.value = mode;
+    const props = resolve(schema.$defs[key === "y" ? "moveOptionsY" : "moveOptionsX"], schema).properties;
+    const defaults = data.game.enemy_movement?.[axis]?.[mode] ?? {};
+    const inputs = Object.keys(defaults).map(option => {
+      const inherited = (own[axis] === mode ? own[key]?.[option] : undefined) ?? defaults[option];
+      const p = props[option];
+      const set = value => {
+        if (value === "" || Number(value) === inherited) delete current[key]?.[option];
+        else (current[key] ??= {})[option] = Number(value);
+        save();
+      };
+      const input = p.enum
+        ? el("select", { onchange: e => set(e.target.value) }, ...p.enum.map(v => el("option", { value: v, textContent: v })))
+        : el("input", { type: "number", size: 4, min: p.minimum, max: p.maximum, oninput: e => set(e.target.value) });
+      Object.assign(input, { value: current[key]?.[option] ?? inherited, title: p.description });
+      return el("label", { title: p.description }, `${title(option)} `, input);
+    });
+    const help = s["x-enum-labels"][s.enum.indexOf(mode)];
+    return [el("span", { className: "inline" }, select, ...inputs), help.includes(":") ? `${label}: ${help.split(":").slice(1).join(":").trim()}` : null];
+  };
+  const [x, xHelp] = pick("horizontal", "x", "X");
+  const [y, yHelp] = pick("vertical", "y", "Y");
+  const note = [xHelp, yHelp].filter(Boolean).join(". ");
+  return el("div", {}, x, y, el("div", { className: "help", textContent: note }));
+}
+
+// Schema format "compact" (game.enemy_movement, player.physics): nested objects flattened into one level of rows,
+// labeled with their path, and an object of plain values put on one wrapping line. Nested rows would put a label
+// column per level side by side and scroll the page sideways
+function compactEditor(s, value) {
+  const plain = c => !["object", "array"].includes(resolve(c, schema).type);
+  const rows = (s, value, path) => Object.entries(s.properties).flatMap(([key, childSchema]) => {
+    const child = resolve(childSchema, schema);
+    const label = title([...path, key].join(" "));
+    // A fixed list of named entries (player jump): a row per entry, named by it
+    const entrySchema = child.type === "array" && resolve(child.items, schema);
+    if (entrySchema?.properties?.name && child.minItems === child.maxItems && Object.values(entrySchema.properties).every(plain)) {
+      return value[key].map((entry, i) => {
+        const inputs = Object.entries(entrySchema.properties)
+          .filter(([k]) => k !== "name" && (entry[k] !== undefined || entrySchema.required?.includes(k) || requiredByBuild(entry, k)))
+          .map(([k, p]) => el("label", { className: "item", title: resolve(p, schema).description ?? "" }, `${title(k)} `, field(p, entry, k)));
+        const entryLabel = title(`${label} ${entry.name}`);
+        return row(key, i ? {} : child, el("div", { className: "inline" }, ...inputs), null, entryLabel);
+      });
+    }
+    if (child.type !== "object" || !child.properties) return [row(key, child, field(childSchema, value, key), null, label)];
+    if (!Object.values(child.properties).every(plain)) return rows(child, value[key], [...path, key]);
+    const items = Object.entries(child.properties).map(([k, p]) =>
+      el("label", { className: "item", title: resolve(p, schema).description ?? "" }, `${title(k)} `, field(p, value[key], k)));
+    return [row(key, child, el("div", { className: "inline" }, ...items), null, label)];
+  });
+  return el("div", { className: "object" }, ...rows(s, value, []));
 }
 
 function setBehavior(object, name) {
   // A draw method the old behavior forced wasn't the user's choice
   const forced = drawFixed(behaviorOf(object));
   object.behavior = name;
+  delete object.movement;
   const behavior = behaviorOf(object);
   object.flags = [...behavior.flags ?? []];
   if (behavior.spawn) object.spawn = structuredClone(behavior.spawn); else delete object.spawn;
@@ -549,10 +640,13 @@ function objectEditor(s, value) {
     const child = resolve(childSchema, schema);
     // An object's draw select has a None choice, so the row is always shown and never removed
     const drawRow = currentTab === "objects" && key === "draw";
-    if (!Object.hasOwn(value, key) && !drawRow) { missing.push([key, child]); continue; }
+    // Normal enemies always show their movement, which defaults to the behavior's. Others have none
+    const movementRow = currentTab === "objects" && key === "movement";
+    if (movementRow && !behaviorOf(value)?.normal) continue;
+    if (!Object.hasOwn(value, key) && !drawRow && !movementRow) { missing.push([key, child]); continue; }
     // Spawn values come and go with the behavior (behaviorSelect), not by hand
     const spawnRow = currentTab === "objects" && key === "spawn";
-    const optional = !s.required?.includes(key) && !drawRow && !spawnRow && !requiredByBuild(value, key);
+    const optional = !s.required?.includes(key) && !drawRow && !spawnRow && !movementRow && !requiredByBuild(value, key);
     const remove = optional && button("Remove", () => { delete value[key]; check(); draw(); }, { className: "small" });
     const editor = field(childSchema, value, key);
     box.append(row(key, child, editor, remove || null));
