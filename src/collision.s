@@ -1873,7 +1873,8 @@ EnemyJump:
         jsr ChkForNonSolids   ;check for non-solid blocks
         bcc DoSide            ;branch if found
         jsr EnemyLanding      ;change vertical coordinate and speed
-        lda #$fd
+        ldy Enemy_ID,x
+        lda MoveYArg1,y       ;the bounce's jump speed (vanilla $fd, the star too)
         sta Enemy_Y_Speed,x   ;make the paratroopa jump again
 DoSide: jmp DoEnemySideCheck  ;check for horizontal blockage, then leave
 

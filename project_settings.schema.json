@@ -143,7 +143,7 @@
     },
     "objectFlag": {
       "enum": ["stomp_from_above", "walker", "demote", "fireproof", "squish", "fireball_pass", "ledge_turn", "spiky", "shell", "no_enemy_collide", "despawn_on_defeat", "float_stun", "keep_dir_on_stun", "no_fall_slow", "no_offscreen_kill", "early_despawn", "no_right_despawn", "hatch", "quick_revive"],
-      "x-enum-labels": ["Stomped from above: also stomped when the player isn't falling but is clearly above it, like a flier passing under the player's feet (paratroopas, cheep cheeps, bullet bills, lakitu, spiny)", "Walker: lands on blocks, turns at bumps", "Demote: a shell, fireball or star turns it into its \"demote to\" object", "Fireproof: fireballs don't hurt it", "Squish: flattened when stomped (goomba)", "Fireball pass: fireballs pass through it", "Ledge turn: turns around at ledges", "Spiky: hurts the player when stomped (spiny, piranha plant, podoboo, bowser)", "Has a shell: when stunned it's a shell the player can kick, and a kicked shell knocks out enemies. Without it, touching a stunned enemy is a stomp or hurts (koopas, buzzy beetle)", "Ignores enemies: enemies and shells pass through it (lakitu, piranha plant)", "Despawns when defeated: erased instead of knocked out when hit by a shell, star or fireball (piranha plant)", "Floats when stunned: rises slowly when stunned (blooper)", "Keep direction when stunned: doesn't turn toward the player when stunned (bullet bills)", "Falls at full speed: not slowed down while falling (power-up)", "Never despawns: never erased for leaving the screen (flying cheep cheep)", "Despawns early: erased 56 pixels sooner past the left edge (hammer bro, piranha plant)", "Doesn't despawn to the right: not erased past the right edge (piranha plant, flags, jumpspring)", "Drawn with the alt frames when set to state $05. It lands moving right, mostly turning to the player (spiny egg) and then changes to regular frames", "gets back up as soon as it lands after a bump from below (spiny)"]
+      "x-enum-labels": ["Stomped from above: also stomped when the player isn't falling but is clearly above it, like a flier passing under the player's feet (paratroopas, cheep cheeps, bullet bills, lakitu, spiny)", "Walker: lands on blocks, turns at bumps", "Demote: a shell, fireball or star turns it into its \"demote to\" object", "Fireproof: fireballs don't hurt it", "Squish: flattened when stomped (goomba)", "Fireball pass: fireballs pass through it", "Ledge turn: turns around at ledges", "Spiky: hurts the player when stomped (spiny, piranha plant, podoboo, bowser)", "Has a shell: when stunned it's a shell the player can kick, and a kicked shell knocks out enemies. Without it, touching a stunned enemy is a stomp or hurts (koopas, buzzy beetle)", "Ignores enemies: enemies and shells pass through it (lakitu, piranha plant)", "Despawns when defeated: erased instead of knocked out when hit by a shell, star or fireball (piranha plant)", "Floats when stunned: rises slowly when stunned (blooper)", "Keep direction when stunned: doesn't turn toward the player when stunned (bullet bills)", "Falls at full speed: not slowed down while falling (power-up)", "Never despawns: never erased for leaving the screen (flying cheep cheep)", "Despawns early: erased 56 pixels sooner past the left edge (hammer bro, piranha plant)", "Doesn't despawn to the right: not erased past the right edge (piranha plant, flags, jumpspring)", "Hatches: drawn with the alt frames when set to state $05. It lands moving right, mostly turning to the player (spiny egg) and then changes to regular frames", "Quick revive: gets back up as soon as it lands after a bump from below (spiny)"]
     },
     "metaspriteRef": {
       "type": "string",
@@ -155,6 +155,30 @@
       "format": "chr-bank",
       "description": "CHR_* symbol name"
     },
+    "moveVertical": {
+      "enum": ["none", "gravity", "bounce", "oscillate", "sway"],
+      "x-enum-labels": ["None", "Gravity: walks, falls off ledges, gets stunned and revives. Only with horizontal constant", "Bounce: jumps again each time it lands", "Oscillate: drifts to its start, then swings up and down around a point 48 pixels below it (32 above in the lower half of the screen)", "Sway: a pixel up or down every fourth frame"]
+    },
+    "moveHorizontal": {
+      "enum": ["none", "constant", "oscillate"],
+      "x-enum-labels": ["None", "Constant: moves at its X speed", "Oscillate: swings back and forth"]
+    },
+    "moveOptionsY": {"type": "object", "additionalProperties": false, "description": "Options of the vertical mode, left out: the behavior's, then the Game tab's", "properties": {
+        "force": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Downward force, in 1/256 pixels per frame"},
+        "max_speed": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Fastest vertical speed"},
+        "jump_speed": {"type": "integer", "minimum": -128, "maximum": 127, "description": "Vertical speed of each jump, negative is up"},
+        "down_force": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Force pulling it down toward the center"},
+        "up_force": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Force pulling it up toward the center"},
+        "below": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Pixels from its start down to the center"},
+        "above": {"type": "integer", "minimum": 0, "maximum": 128, "description": "Pixels from its start up to the center, when it starts in the lower half of the screen"},
+        "interval": {"enum": [1, 2, 4, 8, 16, 32, 64, 128], "description": "Frames between each pixel it moves"},
+        "turn": {"enum": [1, 2, 4, 8, 16, 32, 64, 128], "description": "Frames before it changes direction"}
+      }},
+    "moveOptionsX": {"type": "object", "additionalProperties": false, "description": "Options of the horizontal mode, left out: the behavior's, then the Game tab's", "properties": {
+        "speed": {"type": "integer", "minimum": -128, "maximum": 127, "description": "X speed set when it spawns, negative moves left"},
+        "hard_speed": {"type": "integer", "minimum": -128, "maximum": 127, "description": "X speed in primary hard mode"},
+        "max_speed": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Speed at the middle of a swing"}
+      }},
     "behaviorName": {
       "type": "string",
       "format": "behavior-name",
@@ -681,7 +705,8 @@
         "world_count",
         "final_world",
         "secondary_hard_mode",
-        "bowser_hammer_world"
+        "bowser_hammer_world",
+        "enemy_movement"
       ],
       "properties": {
         "starting_lives": {
@@ -711,7 +736,31 @@
           "minimum": 1,
           "maximum": 256,
           "description": "World where Bowser starts throwing hammers"
-        }
+        },
+        "enemy_movement": {"type": "object", "format": "compact", "additionalProperties": false, "required": ["vertical", "horizontal"], "description": "Default options of the enemy movement modes, for objects and behaviors that leave them out", "properties": {
+  "vertical": {"type": "object", "additionalProperties": false, "required": ["gravity", "bounce", "oscillate", "sway"], "properties": {"gravity": {"type": "object", "additionalProperties": false, "required": ["force", "max_speed"], "description": "", "properties": {
+        "force": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Downward force while falling, in 1/256 pixels per frame"},
+        "max_speed": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Fastest fall speed"}
+      }}, "bounce": {"type": "object", "additionalProperties": false, "required": ["force", "max_speed", "jump_speed"], "description": "", "properties": {
+        "force": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Downward force, in 1/256 pixels per frame"},
+        "max_speed": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Fastest fall speed"},
+        "jump_speed": {"type": "integer", "minimum": -128, "maximum": 127, "description": "Vertical speed of each jump, negative is up"}
+      }}, "oscillate": {"type": "object", "additionalProperties": false, "required": ["down_force", "up_force", "max_speed", "below", "above"], "description": "", "properties": {
+        "down_force": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Force pulling it down toward the center"},
+        "up_force": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Force pulling it up toward the center"},
+        "max_speed": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Fastest vertical speed"},
+        "below": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Pixels from its start down to the center"},
+        "above": {"type": "integer", "minimum": 0, "maximum": 128, "description": "Pixels from its start up to the center, when it starts in the lower half of the screen"}
+      }}, "sway": {"type": "object", "additionalProperties": false, "required": ["interval", "turn"], "description": "", "properties": {
+        "interval": {"enum": [1, 2, 4, 8, 16, 32, 64, 128], "description": "Frames between each pixel it moves"},
+        "turn": {"enum": [1, 2, 4, 8, 16, 32, 64, 128], "description": "Frames before it changes direction"}
+      }}}},
+  "horizontal": {"type": "object", "additionalProperties": false, "required": ["constant", "oscillate"], "properties": {"constant": {"type": "object", "additionalProperties": false, "required": ["speed", "hard_speed"], "description": "", "properties": {
+        "speed": {"type": "integer", "minimum": -128, "maximum": 127, "description": "X speed set when it spawns, negative moves left"},
+        "hard_speed": {"type": "integer", "minimum": -128, "maximum": 127, "description": "X speed in primary hard mode"}
+      }}, "oscillate": {"type": "object", "additionalProperties": false, "required": ["max_speed"], "description": "", "properties": {
+        "max_speed": {"type": "integer", "minimum": 0, "maximum": 127, "description": "Speed at the middle of a swing"}
+      }}}}}}
       }
     },
     "player": {
@@ -723,6 +772,7 @@
       "properties": {
         "physics": {
           "type": "object",
+          "format": "compact",
           "additionalProperties": false,
           "required": [
             "jump",
@@ -1049,21 +1099,17 @@
             "description": "Objects that aren't normal enemies: routine that runs for the object every frame"
           },
           "movement": {
-            "description": "Normal enemies: how they move, a vertical and a horizontal mode or a bespoke module",
+            "description": "",
             "oneOf": [
               {
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["vertical", "horizontal"],
                 "properties": {
-                  "vertical": {
-                    "enum": ["none", "gravity", "bounce", "oscillate", "sway"],
-                    "x-enum-labels": ["None", "Gravity: walks, falls off ledges, gets stunned and revives. Only with horizontal constant", "Bounce: jumps again each time it lands", "Oscillate: drifts to its start, then swings up and down around a point 48 pixels below it (32 above in the lower half of the screen)", "Sway: a pixel up or down every fourth frame"]
-                  },
-                  "horizontal": {
-                    "enum": ["none", "constant", "oscillate"],
-                    "x-enum-labels": ["None", "Constant: moves at its X speed", "Oscillate: swings back and forth"]
-                  }
+                  "vertical": {"$ref": "#/$defs/moveVertical"},
+                  "horizontal": {"$ref": "#/$defs/moveHorizontal"},
+                  "y": {"$ref": "#/$defs/moveOptionsY"},
+                  "x": {"$ref": "#/$defs/moveOptionsX"}
                 }
               },
               {
@@ -1159,6 +1205,19 @@
             "format": "object-behavior",
             "description": "The init and update code"
           },
+          "movement": {
+            "type": "object",
+            "format": "object-movement",
+            "additionalProperties": false,
+            "required": ["vertical", "horizontal"],
+            "description": "",
+            "properties": {
+              "vertical": {"$ref": "#/$defs/moveVertical"},
+              "horizontal": {"$ref": "#/$defs/moveHorizontal"},
+              "y": {"$ref": "#/$defs/moveOptionsY"},
+              "x": {"$ref": "#/$defs/moveOptionsX"}
+            }
+          },
           "flags": {
             "type": "array",
             "uniqueItems": true,
@@ -1169,7 +1228,7 @@
           },
           "spawn": {
             "$ref": "#/$defs/objectSpawn",
-            "description": "Values set when the object spawns, before the behavior's init routine. Default: the behavior's"
+            "description": "Values set when the object spawns, before the behavior's init routine."
           },
           "points": {
             "type": "object",
@@ -1212,19 +1271,19 @@
         }
       },
       "default": [
-        {"id": 0, "name": "GreenKoopa", "palette": 1, "behavior": "green_koopa", "flags": ["walker", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
-        {"id": 1, "name": "DemotedKoopa", "palette": 2, "behavior": "green_koopa", "flags": ["walker", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
-        {"id": 2, "name": "BuzzyBeetle", "behavior": "buzzy_beetle", "flags": ["walker", "fireproof", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["BUZZY_BEETLE_WALKING_1", "BUZZY_BEETLE_WALKING_2"], "cycle": 16}, "shell": {"frames": ["BUZZY_BEETLE_SHELL"], "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["BUZZY_BEETLE_SHELL"]}}},
-        {"id": 3, "name": "RedKoopa", "palette": 2, "behavior": "red_koopa", "flags": ["walker", "ledge_turn", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -12}, "state": 1}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 0, "name": "GreenKoopa", "palette": 1, "behavior": "green_koopa", "flags": ["walker", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 1, "name": "DemotedKoopa", "palette": 2, "behavior": "green_koopa", "flags": ["walker", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 2, "name": "BuzzyBeetle", "behavior": "buzzy_beetle", "flags": ["walker", "fireproof", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}}, "draw": "ENEMY", "states": {"move": {"frames": ["BUZZY_BEETLE_WALKING_1", "BUZZY_BEETLE_WALKING_2"], "cycle": 16}, "shell": {"frames": ["BUZZY_BEETLE_SHELL"], "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["BUZZY_BEETLE_SHELL"]}}},
+        {"id": 3, "name": "RedKoopa", "palette": 2, "behavior": "red_koopa", "flags": ["walker", "ledge_turn", "shell"], "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "state": 1}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
         {"id": 5, "name": "HammerBro", "behavior": "hammer_bro", "flags": ["early_despawn"], "points": {"stomp": 1000, "defeat": 1000}, "spawn": {"bbox": {"x": 4, "y": 4, "w": 8, "h": 24}, "speed": {"normal": 0, "hard": 0}}, "draw": "ENEMY", "states": {"move": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_WALK_2"], "cycle": 16}, "alt": {"frames": ["HAMMER_BRO_THROW_1", "HAMMER_BRO_THROW_2"], "cycle": 16}, "defeated": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_THROW_1"], "cycle": 16, "flip": "metasprite"}}},
-        {"id": 6, "name": "Goomba", "behavior": "goomba", "flags": ["squish", "walker"], "points": {"defeat": 100}, "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}, "speed": {"normal": -8, "hard": -12}}, "draw": "ENEMY", "states": {"move": {"frames": ["GOOMBA_WALKING_1", "GOOMBA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["GOOMBA_DEAD"], "flip": "oam"}, "defeated": {"frames": ["GOOMBA_WALKING_1"], "flip": "oam"}}},
+        {"id": 6, "name": "Goomba", "behavior": "goomba", "flags": ["squish", "walker"], "points": {"defeat": 100}, "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}}, "draw": "ENEMY", "states": {"move": {"frames": ["GOOMBA_WALKING_1", "GOOMBA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["GOOMBA_DEAD"], "flip": "oam"}, "defeated": {"frames": ["GOOMBA_WALKING_1"], "flip": "oam"}}},
         {"id": 7, "name": "Bloober", "behavior": "blooper", "flags": ["stomp_from_above", "float_stun"], "points": {"stomp": 1000}, "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}, "speed": {"normal": 0, "hard": 0}}, "draw": "ENEMY", "states": {"move": {"frames": ["BLOOPER_SWIM_1"]}, "alt": {"frames": ["BLOOPER_SWIM_2"]}, "defeated": {"frames": ["BLOOPER_SWIM_1"], "flip": "metasprite"}}},
         {"id": 8, "name": "BulletBill_FrenzyVar", "palette": 3, "behavior": "bullet_bill", "flags": ["stomp_from_above", "fireproof", "keep_dir_on_stun"], "points": {"stomp": 200}, "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}, "keep_y_speed": true}, "draw": "ENEMY", "states": {"move": {"frames": ["BULLET_BILL"]}}},
         {"id": 10, "name": "GreyCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": ["stomp_from_above"], "demote_to": "GreenKoopa", "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}}, "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
         {"id": 11, "name": "RedCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": ["stomp_from_above"], "demote_to": "DemotedKoopa", "spawn": {"bbox": {"x": 3, "y": 14, "w": 10, "h": 6}}, "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
         {"id": 12, "name": "Podoboo", "behavior": "podoboo", "flags": ["fireproof", "spiky"], "points": {"stomp": 200}, "draw": "ENEMY", "states": {"move": {"frames": ["PODOBOO_UP"]}}},
         {"id": 13, "name": "PiranhaPlant", "behavior": "piranha_plant", "flags": ["spiky", "shell", "no_enemy_collide", "despawn_on_defeat", "early_despawn", "no_right_despawn"], "draw": "ENEMY", "states": {"move": {"frames": ["PIRANHA_MOUTH_OPEN", "PIRANHA_MOUTH_CLOSED"], "cycle": 16}}},
-        {"id": 14, "name": "GreenParatroopaJump", "palette": 1, "behavior": "paratroopa_jumping", "flags": ["stomp_from_above", "walker", "demote"], "demote_to": "GreenKoopa", "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": -8, "hard": -8}, "keep_y_speed": true}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
+        {"id": 14, "name": "GreenParatroopaJump", "palette": 1, "behavior": "paratroopa_jumping", "flags": ["stomp_from_above", "walker", "demote"], "demote_to": "GreenKoopa", "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "keep_y_speed": true}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
         {"id": 15, "name": "RedParatroopa", "palette": 2, "behavior": "paratroopa_flying_vertical", "flags": ["stomp_from_above", "demote"], "demote_to": "DemotedKoopa", "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
         {"id": 16, "name": "GreenParatroopaFly", "palette": 1, "behavior": "paratroopa_flying_horizontal", "flags": ["stomp_from_above", "demote"], "demote_to": "GreenKoopa", "spawn": {"bbox": {"x": 2, "y": 9, "w": 12, "h": 12}, "speed": {"normal": 0, "hard": 0}}, "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
         {"id": 17, "name": "Lakitu", "behavior": "lakitu", "flags": ["stomp_from_above", "no_enemy_collide"], "points": {"stomp": 800}, "draw": "ENEMY", "states": {"move": {"frames": ["LAKITU_NORMAL"]}, "alt": {"frames": ["LAKITU_THROWING"]}, "defeated": {"frames": ["LAKITU_NORMAL"], "flip": "metasprite"}}},
