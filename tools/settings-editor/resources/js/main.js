@@ -414,22 +414,50 @@ function setDraw(object, name) {
     const pool = matching.length ? matching : group;
     return Array.from({ length: state.frames }, (_, i) => pool.length ? metaspriteName(pool[Math.min(i, pool.length - 1)]) : "");
   };
-  object.states = Object.fromEntries(draw.states.map(state => {
+  // States with a fallback are only kept when the object had them
+  object.states = Object.fromEntries(draw.states.filter(state => state.fallback === undefined || own?.[state.name]).map(state => {
     const mine = own?.[state.name];
-    const value = structuredClone((mine?.frames.length === state.frames ? mine : model[state.name]) ?? { frames: guess(state) });
+    const value = structuredClone((mine?.frames.length ? mine : model[state.name]) ?? { frames: guess(state) });
     if (state.animated) value.cycle ??= 16; else delete value.cycle;
     return [state.name, value];
   }));
 }
 
-// One row per state of the object's draw method: its frames and, if animated, how fast they cycle
+// One row per state of the object's draw method: its frames and, if animated, how fast they cycle.
+// States with a fallback can be left out. ENEMY states also get the flip, y_offset and facing options
 function statesEditor(object) {
   const box = el("div", { className: "object" });
-  for (const state of drawMethodOf(object)?.states ?? []) {
+  const method = drawMethodOf(object);
+  for (const state of method?.states ?? []) {
     const value = object.states[state.name];
+    if (!value) {
+      box.append(row(state.name, { description: `${state.description ?? ""} (not set: shows ${state.fallback})` }, button("+ Add", () => {
+        const from = object.states[state.fallback]?.frames ?? [];
+        object.states[state.name] = { frames: Array.from({ length: state.frames }, (_, i) => from[state.fallback_frame ?? i] ?? from[0] ?? "") };
+        if (state.animated) object.states[state.name].cycle = 16;
+        check(); draw();
+      }, { className: "small" })));
+      continue;
+    }
     const frames = value.frames.map((_, i) => field(schema.$defs.metaspriteRef, value.frames, i));
     const cycle = state.animated ? field(schema.$defs.animationCycle, value, "cycle") : null;
-    box.append(row(state.name, { description: state.description }, el("span", { className: "inline" }, ...frames, cycle)));
+    const options = [];
+    if (method.name === "ENEMY") {
+      const choose = (key, choices) => el("select", { title: schema.$defs.objectState.properties[key].description, onchange: e => {
+        if (e.target.value) value[key] = e.target.value; else delete value[key];
+        check();
+      } }, ...["", ...choices].map(c => el("option", { value: c, textContent: `${key}: ${c || "default"}`, selected: (value[key] ?? "") === c })));
+      options.push(choose("flip", ["metasprite", "oam"]), choose("facing", ["left", "right"]),
+        el("input", { type: "number", min: -32, max: 31, size: 3, value: value.y_offset ?? 0, title: "y_offset: pixels down", onchange: e => {
+          const v = Number(e.target.value);
+          if (Number.isInteger(v) && v) value.y_offset = v; else delete value.y_offset;
+          check();
+        } }));
+    }
+    const remove = state.fallback !== undefined
+      ? button("Remove", () => { delete object.states[state.name]; check(); draw(); }, { className: "small", title: `Show ${state.fallback} instead` })
+      : null;
+    box.append(row(state.name, { description: state.description }, el("span", { className: "inline" }, ...frames, cycle, ...options), remove));
   }
   return box;
 }
@@ -457,6 +485,16 @@ function row(key, s, editor, remove, label) {
   const help = s.description ? el("div", { className: "help", textContent: s.description }) : null;
   const value = el("div", {}, remove ? el("span", { className: "inline" }, editor, remove) : editor, help);
   return el("div", { className: "row" }, el("label", { textContent: label ?? s.title ?? title(key) }), value);
+}
+
+// Fields the schema can't mark required because it depends on other values, matching the checks in src/project_settings.js
+function requiredByBuild(value, key) {
+  if (currentTab === "player") return key === "min_speed" && ["walk", "fast_walk", "run", "full_run"].includes(value.name);
+  if (currentTab === "objects") return key === "states" && drawMethodOf(value) !== undefined;
+  if (currentTab === "metasprites") {
+    return key === "palette" && value.sprites !== undefined && !Number.isInteger(data.object_defaults[value.object]?.palette);
+  }
+  return false;
 }
 
 function objectEditor(s, value) {
@@ -489,8 +527,10 @@ function objectEditor(s, value) {
   for (const [key, childSchema] of Object.entries(s.properties)) {
     if (paired && ["vram", "bank", "chr"].includes(key)) continue;
     const child = resolve(childSchema, schema);
-    if (!Object.hasOwn(value, key)) { missing.push([key, child]); continue; }
-    const optional = !s.required?.includes(key);
+    // An object's draw select has a None choice, so the row is always shown and never removed
+    const drawRow = currentTab === "objects" && key === "draw";
+    if (!Object.hasOwn(value, key) && !drawRow) { missing.push([key, child]); continue; }
+    const optional = !s.required?.includes(key) && !drawRow && !requiredByBuild(value, key);
     const remove = optional && button("Remove", () => { delete value[key]; check(); draw(); }, { className: "small" });
     const editor = field(childSchema, value, key);
     box.append(row(key, child, editor, remove || null));
@@ -577,6 +617,14 @@ function arrayEditor(s, parent, key) {
       }, { className: "small" }),
       button("Delete", () => { list.splice(i, 1); redraw(); }, { className: "small" }),
     ];
+    const vanilla = currentTab === "objects" && resolve(s, schema).default?.find(o => o.id === v.id);
+    if (vanilla) tools.push(button("Reset", async () => {
+      if (!await ask("Reset object", `Restore ${v.name} to its vanilla settings? Your changes to it are lost.`)) return;
+      // Replaced in place so the card stays open
+      for (const k of Object.keys(v)) delete v[k];
+      Object.assign(v, structuredClone(vanilla));
+      redraw();
+    }, { className: "small", title: "Restore the vanilla settings", disabled: JSON.stringify(v) === JSON.stringify(vanilla) }));
     const build = () => {
       spriteContext = context;
       const large = key === "sprites" ? null : entryPreview(v, 6);

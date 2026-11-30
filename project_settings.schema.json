@@ -213,6 +213,31 @@
         },
         "cycle": {
           "$ref": "#/$defs/animationCycle"
+        },
+        "flip": {
+          "type": "string",
+          "enum": [
+            "none",
+            "metasprite",
+            "oam"
+          ],
+          "default": "none",
+          "description": "ENEMY only. Draw upside down"
+        },
+        "y_offset": {
+          "type": "integer",
+          "minimum": -32,
+          "maximum": 31,
+          "default": 0,
+          "description": "ENEMY only. Pixels to move the metasprite down"
+        },
+        "facing": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "description": "ENEMY only. Forces the moving direction while the state shows"
         }
       }
     }
@@ -887,6 +912,17 @@
                   "type": "boolean",
                   "description": "Alternates between its 2 frames, timed by the object's cycle"
                 },
+                "fallback": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "description": "Objects may leave the state out, it then shows this state's frames and options"
+                },
+                "fallback_frame": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Only show this frame of the fallback, without animating"
+                },
                 "description": {
                   "type": "string"
                 }
@@ -938,6 +974,11 @@
             "type": "string",
             "description": "Method that draws the frame based on the current state"
           },
+          "draw_hook": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "description": "ENEMY objects only. Routine that picks the draw bits (alt, hold, still, behind, flip) at draw time, then jumps to DrawEnemyWith"
+          },
           "flags": {
             "type": "array",
             "uniqueItems": true,
@@ -967,7 +1008,8 @@
         "required": [
           "id",
           "name",
-          "behavior"
+          "behavior",
+          "flags"
         ],
         "properties": {
           "id": {
@@ -1007,7 +1049,7 @@
           "draw": {
             "type": "string",
             "format": "object-draw",
-            "description": "The draw method, which gives the object its states. Default: the behavior's"
+            "description": "Which draw method you select determines what states are drawn"
           },
           "states": {
             "type": "object",
@@ -1023,6 +1065,53 @@
           }
         }
       },
+      "default": [
+        {"id": 0, "name": "GreenKoopa", "palette": 1, "behavior": "green_koopa", "flags": ["low_stomp", "walker"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 1, "name": "DemotedKoopa", "palette": 2, "behavior": "green_koopa", "flags": ["low_stomp", "walker"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 2, "name": "BuzzyBeetle", "behavior": "buzzy_beetle", "flags": ["low_stomp", "walker", "fireproof"], "draw": "ENEMY", "states": {"move": {"frames": ["BUZZY_BEETLE_WALKING_1", "BUZZY_BEETLE_WALKING_2"], "cycle": 16}, "shell": {"frames": ["BUZZY_BEETLE_SHELL"], "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["BUZZY_BEETLE_SHELL"]}}},
+        {"id": 3, "name": "RedKoopa", "palette": 2, "behavior": "red_koopa", "flags": ["low_stomp", "walker", "ledge_turn"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_WALKING_1", "KOOPA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16, "flip": "metasprite", "y_offset": 2}, "defeated": {"frames": ["KOOPA_SHELL", "KOOPA_SHELL_REVIVE"], "cycle": 16}}},
+        {"id": 5, "name": "HammerBro", "behavior": "hammer_bro", "flags": ["low_stomp"], "draw": "ENEMY", "states": {"move": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_WALK_2"], "cycle": 16}, "alt": {"frames": ["HAMMER_BRO_THROW_1", "HAMMER_BRO_THROW_2"], "cycle": 16}, "defeated": {"frames": ["HAMMER_BRO_WALK_1", "HAMMER_BRO_THROW_1"], "cycle": 16, "flip": "metasprite"}}},
+        {"id": 6, "name": "Goomba", "behavior": "goomba", "flags": ["low_stomp", "squish", "walker"], "draw": "ENEMY", "states": {"move": {"frames": ["GOOMBA_WALKING_1", "GOOMBA_WALKING_2"], "cycle": 16}, "shell": {"frames": ["GOOMBA_DEAD"], "flip": "oam"}, "defeated": {"frames": ["GOOMBA_WALKING_1"], "flip": "oam"}}},
+        {"id": 7, "name": "Bloober", "behavior": "blooper", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["BLOOPER_SWIM_1"]}, "alt": {"frames": ["BLOOPER_SWIM_2"]}, "defeated": {"frames": ["BLOOPER_SWIM_1"], "flip": "metasprite"}}},
+        {"id": 8, "name": "BulletBill_FrenzyVar", "palette": 3, "behavior": "bullet_bill", "flags": ["fireproof"], "draw": "ENEMY", "states": {"move": {"frames": ["BULLET_BILL"]}}},
+        {"id": 10, "name": "GreyCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
+        {"id": 11, "name": "RedCheepCheep", "palette": 1, "behavior": "cheep_cheep_swimming", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
+        {"id": 12, "name": "Podoboo", "behavior": "podoboo", "flags": ["fireproof"], "draw": "ENEMY", "states": {"move": {"frames": ["PODOBOO_UP"]}}},
+        {"id": 13, "name": "PiranhaPlant", "behavior": "piranha_plant", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["PIRANHA_MOUTH_OPEN", "PIRANHA_MOUTH_CLOSED"], "cycle": 16}, "defeated": {"frames": ["PIRANHA_MOUTH_OPEN"], "flip": "metasprite"}}},
+        {"id": 14, "name": "GreenParatroopaJump", "palette": 1, "behavior": "paratroopa_jumping", "flags": ["walker", "demote"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
+        {"id": 15, "name": "RedParatroopa", "palette": 2, "behavior": "paratroopa_flying_vertical", "flags": ["demote"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
+        {"id": 16, "name": "GreenParatroopaFly", "palette": 1, "behavior": "paratroopa_flying_horizontal", "flags": ["demote"], "draw": "ENEMY", "states": {"move": {"frames": ["KOOPA_FLYING_1", "KOOPA_FLYING_2"], "cycle": 16}}},
+        {"id": 17, "name": "Lakitu", "behavior": "lakitu", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["LAKITU_NORMAL"]}, "alt": {"frames": ["LAKITU_THROWING"]}, "defeated": {"frames": ["LAKITU_NORMAL"], "flip": "metasprite"}}},
+        {"id": 18, "name": "Spiny", "behavior": "spiny", "flags": ["walker"], "draw": "ENEMY", "states": {"move": {"frames": ["SPINY_WALK_1", "SPINY_WALK_2"], "cycle": 16}, "alt": {"frames": ["SPINY_EGG_1", "SPINY_EGG_2"], "cycle": 16, "facing": "right"}, "defeated": {"frames": ["SPINY_WALK_1"], "flip": "metasprite"}}},
+        {"id": 20, "name": "FlyingCheepCheep", "aliases": ["FlyCheepCheepFrenzy"], "palette": 2, "behavior": "cheep_cheep_flying", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["CHEEP_CHEEP_SWIM_1", "CHEEP_CHEEP_SWIM_2"], "cycle": 16}, "defeated": {"frames": ["CHEEP_CHEEP_SWIM_1"], "flip": "metasprite"}}},
+        {"id": 21, "name": "BowserFlame", "behavior": "bowser_flame", "flags": [], "draw": "BOWSER_FLAME", "states": {"flying": {"frames": ["BOWSER_FLAME"]}}},
+        {"id": 22, "name": "Fireworks", "behavior": "fireworks", "flags": [], "draw": "FIREWORKS", "states": {"burst_1": {"frames": ["EXPLOSION_FRAME_1"]}, "burst_2": {"frames": ["EXPLOSION_FRAME_2"]}, "burst_3": {"frames": ["EXPLOSION_FRAME_3"]}}},
+        {"id": 23, "name": "BBill_CCheep_Frenzy", "behavior": "frenzy", "flags": []},
+        {"id": 24, "name": "Stop_Frenzy", "behavior": "stop_frenzy", "flags": []},
+        {"id": 27, "name": "ShortFirebar_CW", "behavior": "short_firebar_cw", "flags": []},
+        {"id": 28, "name": "ShortFirebar_CWFast", "behavior": "short_firebar_cw_fast", "flags": []},
+        {"id": 29, "name": "ShortFirebar_CCW", "behavior": "short_firebar_ccw", "flags": []},
+        {"id": 30, "name": "ShortFirebar_CCWFast", "behavior": "short_firebar_ccw_fast", "flags": []},
+        {"id": 31, "name": "LongFirebar_CW", "behavior": "long_firebar", "flags": []},
+        {"id": 36, "name": "BalancePlatformObject", "behavior": "large_platform_balance", "flags": ["fireball_pass"], "draw": "LARGE_PLATFORM", "states": {"girder_large": {"frames": ["PLATFORM_GIRDER_LARGE_FRAME_2", "PLATFORM_GIRDER_LARGE"], "cycle": 2}, "cloud_large": {"frames": ["PLATFORM_CLOUD_LARGE_FRAME_2", "PLATFORM_CLOUD_LARGE"], "cycle": 2}, "girder_small": {"frames": ["PLATFORM_GIRDER_SMALL_FRAME_2", "PLATFORM_GIRDER_SMALL"], "cycle": 2}, "cloud_small": {"frames": ["PLATFORM_CLOUD_SMALL_FRAME_2", "PLATFORM_CLOUD_SMALL"], "cycle": 2}}},
+        {"id": 37, "name": "VerticalPlatformObject", "behavior": "large_platform_vertical", "flags": ["fireball_pass"], "draw": "LARGE_PLATFORM", "states": {"girder_large": {"frames": ["PLATFORM_GIRDER_LARGE_FRAME_2", "PLATFORM_GIRDER_LARGE"], "cycle": 2}, "cloud_large": {"frames": ["PLATFORM_CLOUD_LARGE_FRAME_2", "PLATFORM_CLOUD_LARGE"], "cycle": 2}, "girder_small": {"frames": ["PLATFORM_GIRDER_SMALL_FRAME_2", "PLATFORM_GIRDER_SMALL"], "cycle": 2}, "cloud_small": {"frames": ["PLATFORM_CLOUD_SMALL_FRAME_2", "PLATFORM_CLOUD_SMALL"], "cycle": 2}}},
+        {"id": 38, "name": "LargeLiftUpPlatformObject", "behavior": "large_platform_lift_up", "flags": ["fireball_pass"], "draw": "LARGE_PLATFORM", "states": {"girder_large": {"frames": ["PLATFORM_GIRDER_LARGE_FRAME_2", "PLATFORM_GIRDER_LARGE"], "cycle": 2}, "cloud_large": {"frames": ["PLATFORM_CLOUD_LARGE_FRAME_2", "PLATFORM_CLOUD_LARGE"], "cycle": 2}, "girder_small": {"frames": ["PLATFORM_GIRDER_SMALL_FRAME_2", "PLATFORM_GIRDER_SMALL"], "cycle": 2}, "cloud_small": {"frames": ["PLATFORM_CLOUD_SMALL_FRAME_2", "PLATFORM_CLOUD_SMALL"], "cycle": 2}}},
+        {"id": 39, "name": "LargeLiftDownPlatformObject", "behavior": "large_platform_lift_down", "flags": ["fireball_pass"], "draw": "LARGE_PLATFORM", "states": {"girder_large": {"frames": ["PLATFORM_GIRDER_LARGE_FRAME_2", "PLATFORM_GIRDER_LARGE"], "cycle": 2}, "cloud_large": {"frames": ["PLATFORM_CLOUD_LARGE_FRAME_2", "PLATFORM_CLOUD_LARGE"], "cycle": 2}, "girder_small": {"frames": ["PLATFORM_GIRDER_SMALL_FRAME_2", "PLATFORM_GIRDER_SMALL"], "cycle": 2}, "cloud_small": {"frames": ["PLATFORM_CLOUD_SMALL_FRAME_2", "PLATFORM_CLOUD_SMALL"], "cycle": 2}}},
+        {"id": 40, "name": "HorizontalPlatformObject", "behavior": "large_platform_horizontal", "flags": ["fireball_pass"], "draw": "LARGE_PLATFORM", "states": {"girder_large": {"frames": ["PLATFORM_GIRDER_LARGE_FRAME_2", "PLATFORM_GIRDER_LARGE"], "cycle": 2}, "cloud_large": {"frames": ["PLATFORM_CLOUD_LARGE_FRAME_2", "PLATFORM_CLOUD_LARGE"], "cycle": 2}, "girder_small": {"frames": ["PLATFORM_GIRDER_SMALL_FRAME_2", "PLATFORM_GIRDER_SMALL"], "cycle": 2}, "cloud_small": {"frames": ["PLATFORM_CLOUD_SMALL_FRAME_2", "PLATFORM_CLOUD_SMALL"], "cycle": 2}}},
+        {"id": 41, "name": "DropPlatformObject", "behavior": "large_platform_drop", "flags": ["fireball_pass"], "draw": "LARGE_PLATFORM", "states": {"girder_large": {"frames": ["PLATFORM_GIRDER_LARGE_FRAME_2", "PLATFORM_GIRDER_LARGE"], "cycle": 2}, "cloud_large": {"frames": ["PLATFORM_CLOUD_LARGE_FRAME_2", "PLATFORM_CLOUD_LARGE"], "cycle": 2}, "girder_small": {"frames": ["PLATFORM_GIRDER_SMALL_FRAME_2", "PLATFORM_GIRDER_SMALL"], "cycle": 2}, "cloud_small": {"frames": ["PLATFORM_CLOUD_SMALL_FRAME_2", "PLATFORM_CLOUD_SMALL"], "cycle": 2}}},
+        {"id": 42, "name": "RightPlatformObject", "behavior": "large_platform_right", "flags": ["fireball_pass"], "draw": "LARGE_PLATFORM", "states": {"girder_large": {"frames": ["PLATFORM_GIRDER_LARGE_FRAME_2", "PLATFORM_GIRDER_LARGE"], "cycle": 2}, "cloud_large": {"frames": ["PLATFORM_CLOUD_LARGE_FRAME_2", "PLATFORM_CLOUD_LARGE"], "cycle": 2}, "girder_small": {"frames": ["PLATFORM_GIRDER_SMALL_FRAME_2", "PLATFORM_GIRDER_SMALL"], "cycle": 2}, "cloud_small": {"frames": ["PLATFORM_CLOUD_SMALL_FRAME_2", "PLATFORM_CLOUD_SMALL"], "cycle": 2}}},
+        {"id": 43, "name": "SmallLiftUpPlatformObject", "behavior": "small_lift_up", "flags": []},
+        {"id": 44, "name": "SmallLiftDownPlatformObject", "behavior": "small_lift_down", "flags": []},
+        {"id": 45, "name": "Bowser", "behavior": "bowser", "flags": [], "draw": "BOWSER", "states": {"mouth_open": {"frames": ["BOWSER_FRONT_MOUTH_OPEN"]}, "mouth_closed": {"frames": ["BOWSER_FRONT_MOUTH_CLOSED"]}, "rear_walk_1": {"frames": ["BOWSER_REAR_WALK_1"]}, "rear_walk_2": {"frames": ["BOWSER_REAR_WALK_2"]}}},
+        {"id": 46, "name": "PowerUpObject", "behavior": "powerup", "flags": ["walker"], "draw": "POWERUP", "states": {"mushroom": {"frames": ["POWERUP_MUSHROOM"]}, "fire_flower": {"frames": ["POWERUP_FIREFLOWER"]}, "star": {"frames": ["POWERUP_STAR"]}, "one_up": {"frames": ["POWERUP_1UP"]}}},
+        {"id": 47, "name": "VineObject", "behavior": "vine", "flags": []},
+        {"id": 48, "name": "FlagpoleFlagObject", "behavior": "flagpole_flag", "flags": [], "draw": "FLAGPOLE_FLAG", "states": {"flag": {"frames": ["MISC_FLAGPOLE_FLAG"]}}},
+        {"id": 49, "name": "StarFlagObject", "behavior": "star_flag", "flags": [], "draw": "STAR_FLAG", "states": {"flag": {"frames": ["MISC_STAR_FLAG"]}}},
+        {"id": 50, "name": "JumpspringObject", "behavior": "jumpspring", "flags": [], "draw": "JUMPSPRING", "states": {"extended": {"frames": ["JUMPSPRING_FRAME_1"]}, "half": {"frames": ["JUMPSPRING_FRAME_2"]}, "compressed": {"frames": ["JUMPSPRING_FRAME_3"]}}},
+        {"id": 51, "name": "BulletBill_CannonVar", "palette": 3, "behavior": "bullet_bill_cannon", "flags": [], "draw": "ENEMY", "states": {"move": {"frames": ["BULLET_BILL"]}}},
+        {"id": 52, "name": "WarpZone", "behavior": "warp_zone", "flags": []},
+        {"id": 53, "name": "RetainerObject", "behavior": "retainer", "flags": [], "draw": "RETAINER", "states": {"toad": {"frames": ["TOAD_STANDING"]}, "peach": {"frames": ["PEACH_STANDING"]}}}
+      ],
       "x-label": [
         "id",
         "name"

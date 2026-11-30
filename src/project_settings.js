@@ -248,9 +248,9 @@ function generateObjects(a, settings) {
   //   squish        - goomba: stomped flat, then harmless, 100 points, killed by a bumped block
   //   fireball_pass - fireballs pass through it (vanilla ids $24-$2a, the large platforms)
   //   ledge_turn    - red koopa: turns around at ledges
-  const FLAGS = { NORMAL: 1, LOW_STOMP: 2, WALKER: 4, DEMOTE: 8, FIREPROOF: 16, SQUISH: 32, FIREBALL_PASS: 64, LEDGE_TURN: 128 };
   for (const [name, bit] of Object.entries(FLAGS)) a.assign(`OBJFLAG_${name}`, bit);
   const CYCLES = [2, 4, 8, 16, 32, 64, 128, 256];
+  for (const [name, bit] of Object.entries(FRAME_ATTRS)) a.assign(`ATTR_${name}`, bit);
   const isName = v => typeof v === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v);
   const list = (key, what) => {
     if (!Array.isArray(settings[key])) throw new Error(`project_settings.json "${key}" must be an array of ${what}`);
@@ -273,9 +273,25 @@ function generateObjects(a, settings) {
       states.add(state.name);
       // The animation code alternates between two frames, see SetAnimatedStateFrame
       if (state.animated ? state.frames !== 2 : state.frames !== 1) fail(`state ${state.name}: animated states have 2 frames, others 1`);
+      // Objects may leave out a state with a fallback, it shows the fallback's frames (or only fallback_frame)
+      if (state.fallback !== undefined && !draw.states.some(s => s !== state && s.name === state.fallback)) {
+        fail(`state ${state.name}: unknown fallback ${JSON.stringify(state.fallback)}`);
+      }
+      if (state.fallback_frame !== undefined && (state.fallback === undefined || !Number.isInteger(state.fallback_frame) || state.fallback_frame < 0)) {
+        fail(`state ${state.name}: fallback_frame must be a frame index of the fallback`);
+      }
       // The offset of the state's frames within the object's run in ObjectFrames
       a.assign(`STATE_${draw.name}_${state.name.toUpperCase()}`, offset);
       offset += state.frames;
+    }
+    for (const state of draw.states) {
+      const seen = new Set();
+      for (let s = state; s?.fallback !== undefined; s = draw.states.find(x => x.name === s.fallback)) {
+        if (seen.has(s.name)) fail(`state ${state.name}: the fallbacks loop`);
+        seen.add(s.name);
+        const target = draw.states.find(x => x.name === s.fallback);
+        if (s.fallback_frame !== undefined && s.fallback_frame >= target.frames) fail(`state ${s.name}: fallback_frame must be a frame index of the fallback`);
+      }
     }
     draws.set(draw.name, draw);
   });
@@ -303,6 +319,8 @@ function generateObjects(a, settings) {
     if (behavior.normal && !behavior.draw) fail("normal enemies need a default draw method");
     if (behavior.draw !== undefined && !draws.has(behavior.draw)) fail(`unknown draw method ${JSON.stringify(behavior.draw)}`);
     if (behavior.fixed_id !== undefined && !Number.isInteger(behavior.fixed_id)) fail("fixed_id must be an integer");
+    // Drawn instead of DrawEnemy for the behavior's ENEMY objects: picks the DRAW_* bits, then jumps to DrawEnemyWith
+    if (behavior.draw_hook !== undefined && !isName(behavior.draw_hook)) fail("draw_hook must be an asm routine name");
     // The defaults for objects that don't list their own
     checkFlags(behavior.flags ?? [], fail);
     behaviors.set(behavior.name, behavior);
@@ -360,12 +378,20 @@ function generateObjects(a, settings) {
     }
     for (const state of states) {
       const value = given[state.name];
-      if (!Array.isArray(value?.frames) || value.frames.length !== state.frames) {
-        fail(`state ${state.name} needs ${state.frames} frame${state.frames > 1 ? "s" : ""}`);
+      if (value === undefined && state.fallback !== undefined) continue;
+      // An animated state with one frame shows it all the time (the cycle is ignored)
+      const animated = state.animated && value?.frames?.length === 2;
+      if (!Array.isArray(value?.frames) || !(value.frames.length === state.frames || (state.animated && value.frames.length === 1))) {
+        fail(`state ${state.name} needs ${state.frames} frame${state.frames > 1 ? "s" : ""}${state.animated ? " (or 1 to not animate)" : ""}`);
       }
-      if (state.animated ? !CYCLES.includes(value.cycle) : value.cycle !== undefined) {
-        fail(`state ${state.name}: ${state.animated ? `cycle must be one of ${CYCLES.join(", ")}` : "cycle is only for animated states"}`);
+      if (animated ? !CYCLES.includes(value.cycle) : !state.animated && value.cycle !== undefined) {
+        fail(`state ${state.name}: ${animated ? `cycle must be one of ${CYCLES.join(", ")}` : "cycle is only for animated states"}`);
       }
+      if (value.flip !== undefined && !Object.hasOwn(STATE_FLIPS, value.flip)) fail(`state ${state.name}: flip must be one of ${Object.keys(STATE_FLIPS).join(", ")}`);
+      if (value.y_offset !== undefined && (!Number.isInteger(value.y_offset) || value.y_offset < -32 || value.y_offset > 31)) {
+        fail(`state ${state.name}: y_offset must be an integer in -32-31`);
+      }
+      if (value.facing !== undefined && !Object.hasOwn(STATE_FACINGS, value.facing)) fail(`state ${state.name}: facing must be left or right`);
     }
   });
 
@@ -386,7 +412,11 @@ function generateObjects(a, settings) {
       const behavior = behaviorOf(o);
       return label(behavior?.normal || behavior?.run ? behavior.update : "NoMoveCode");
     }),
-    draw: ids(0, count).map(o => label(behaviorOf(o)?.normal ? drawOf(o).label : "Noop")),
+    draw: ids(0, count).map(o => {
+      const behavior = behaviorOf(o);
+      if (!behavior?.normal) return label("Noop");
+      return label(drawOf(o).name === "ENEMY" && behavior.draw_hook ? behavior.draw_hook : drawOf(o).label);
+    }),
     // OR'd into the sprite attributes by RunNormalEnemies before drawing
     palettes: ids(0, count).map(o => o?.palette ?? 0),
     flags: ids(0, Math.max(INIT_COUNT, count)).map(o => o ? bits.get(o.id) : 0),
@@ -403,22 +433,51 @@ function emitJumpTable(a, entries) {
   }
 }
 
+// ObjectFlags bits, see generateObjects
+const FLAGS = { NORMAL: 1, LOW_STOMP: 2, WALKER: 4, DEMOTE: 8, FIREPROOF: 16, SQUISH: 32, FIREBALL_PASS: 64, LEDGE_TURN: 128 };
+
+// Per state options of objects: "flip" and "y_offset" go to EnemyVerticalFlip (MSPR_VERTICAL_FLIP and
+// MetaspriteOffset), "oam" flip and "facing" to the FRAME_ATTRS bits
+const STATE_FLIPS = { none: 0, metasprite: 0x80, oam: 0 };
+const STATE_FACINGS = { right: 1, left: 2 }; // Enemy_MovingDir values
+// ObjectFrameAttr bits (ATTR_* constants). FACING is the Enemy_MovingDir to force, 0 to leave it.
+// STUN_DRAW and STUN_SHELL are only on an object's first frame and pick the slot for the stunned states
+// ($02 and up without d5). STUN_DRAW: the object lists a shell state, it shows defeated (knocked upside down).
+// STUN_SHELL: squish objects only get there after a stomp (a squished goomba falling or landed), it shows shell.
+// Without either the stunned states show move.
+const FRAME_ATTRS = { OAM_FLIP_V: 0x80, STUN_DRAW: 0x40, STUN_SHELL: 0x20, FACING: 0x03 };
+
 // Emits the frame tables of the objects with states (indexed by id) into the current segment.
 // Each object has a run of metasprites in ObjectFrames, its draw method's states in order (STATE_* is the offset),
 // and ObjectAnimMask holds the FrameCounter bit that switches to the second frame of each animated state.
+// ObjectFrameFlip (the EnemyVerticalFlip value) and ObjectFrameAttr come from the state options, for the
+// draw methods that apply them (DrawEnemy).
 function emitObjectFrames(a, objects, metasprites) {
-  const frames = [], masks = [], starts = [];
+  const frames = [], masks = [], starts = [], flips = [], attrs = [];
   objects.stated.forEach((draw, id) => {
     starts.push(frames.length);
     if (!draw) return;
     const object = metasprites.objectsById.get(id);
-    for (const state of draw.states) {
+    // A state the object leaves out shows its fallback, options included
+    const resolve = state => {
       const value = object.states[state.name];
+      if (value) return value.frames.length < state.frames ? { ...value, frames: Array(state.frames).fill(value.frames[0]) } : value;
+      const fallback = resolve(draw.states.find(s => s.name === state.fallback));
+      if (state.fallback_frame === undefined) return fallback;
+      return { ...fallback, frames: Array(state.frames).fill(fallback.frames[state.fallback_frame]), cycle: undefined };
+    };
+    const first = frames.length;
+    for (const state of draw.states) {
+      const value = resolve(state);
       value.frames.forEach(name => {
         frames.push(metasprites.ids.get(name));
-        masks.push(state.animated ? value.cycle >> 1 : 0);
+        masks.push(state.animated && value.cycle ? value.cycle >> 1 : 0);
+        flips.push(STATE_FLIPS[value.flip ?? "none"] | ((value.y_offset ?? 0) & 0x3f));
+        attrs.push((value.flip === "oam" ? FRAME_ATTRS.OAM_FLIP_V : 0) | (STATE_FACINGS[value.facing] ?? 0));
       });
     }
+    if (draw.name === "ENEMY" && objects.flags[id] & FLAGS.SQUISH) attrs[first] |= FRAME_ATTRS.STUN_SHELL;
+    else if (draw.name === "ENEMY" && object.states.shell) attrs[first] |= FRAME_ATTRS.STUN_DRAW;
   });
   if (frames.length > 256) throw new Error("project_settings.json objects: more than 256 state frames in total");
   a.label("ObjectFrameStart");
@@ -427,6 +486,10 @@ function emitObjectFrames(a, objects, metasprites) {
   a.byte(frames);
   a.label("ObjectAnimMask");
   a.byte(masks);
+  a.label("ObjectFrameFlip");
+  a.byte(flips);
+  a.label("ObjectFrameAttr");
+  a.byte(attrs);
 }
 
 // Returns the metatile tables

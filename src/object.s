@@ -1323,10 +1323,11 @@ RunBBSubs: jsr GetEnemyOffscreenBits ;get offscreen information
            jsr RelativeEnemyPosition ;get relative coordinates
            jsr GetEnemyBoundBox      ;get bounding box coordinates
            jsr PlayerEnemyCollision  ;handle player to enemy collisions
-           jmp ProcessBulletBill
-      ;      jmp EnemyGraphicsEngine
-           ; rts
-      ;      jmp EnemyGfxHandler       ;draw the bullet bill and leave
+           ldy Enemy_ID,x            ;not run by RunNormalEnemies, so set the palette and draw here
+           lda ObjectPalette,y
+           sta Enemy_SprAttrib,x
+           jsr BulletBillDrawState
+           jmp SprObjectOffscrChk
 KillBB:    jmp EraseEnemyObject      ;kill bullet bill and leave
 
 

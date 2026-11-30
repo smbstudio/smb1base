@@ -281,7 +281,7 @@ settingsTables.objectFrames(a);
 
 ; Y = STATE_* constant of an animated state, A = 0 to animate or non zero to hold the first frame
 ; (timers stopped, defeated...). Sets the first frame, or the second for the half of the object's animation
-; cycle where its FrameCounter bit is clear. Keeps X, clobbers A and Y
+; cycle where its FrameCounter bit is clear. Keeps X, returns the ObjectFrames index of the frame in Y
 .proc SetAnimatedStateFrame
   pha
   tya
@@ -301,278 +301,188 @@ Write:
   rts
 .endproc
 
-.proc ProcessPiranhaPlant
-  lda #%00100000              ;set background priority bit in sprite
-  sta Enemy_SprAttrib,x       ;attributes to give illusion of being inside pipe
-  lda TimerControl
-  bne Exit                    ; Just use the previous metasprite and leave if we aren't moving
-    lda PiranhaPlant_Y_Speed,x
-    bmi DrawPiranha           ;if piranha plant moving upwards, branch
-      lda EnemyFrameTimer,x
-      bne Exit                ;if timer for movement expired, branch
-DrawPiranha:
-  ldy #STATE_PIRANHA_PLANT_BITING
+; Bits a draw hook returns in A for DrawEnemyWith
+DRAW_ALT    = %00000001 ; show the alt slot instead of move
+DRAW_HOLD   = %00000010 ; keep the previous metasprite
+DRAW_STILL  = %00000100 ; hold the first frame of the slot
+DRAW_BEHIND = %00100000 ; OAM background priority
+DRAW_FLIP   = %10000000 ; OAM vertical flip
+
+; The draw method for ENEMY type objects. The slot comes from Enemy_State, or from the draw hook:
+;   defeated - d5 set, or state >= $02 (knocked upside down) for objects with ATTR_STUN_DRAW.
+;              Its second frame shows while waking up, or when killed with DRAW_ALT set (hammer bro mid-throw)
+;   alt      - state $05 (spiny egg), or DRAW_ALT
+;   shell    - low nibble $04 (stomped shell, squished goomba), or state >= $02 for objects with
+;              ATTR_STUN_SHELL (a goomba squished in mid air falls in state $02, then lands in $03)
+;   move     - otherwise
+.proc DrawEnemy
   lda #0
-  jmp SetAnimatedStateFrame
+  FALLTHROUGH DrawEnemyWith
+.endproc
+.proc DrawEnemyWith
+  sta R0
+  and #DRAW_BEHIND | DRAW_FLIP
+  ora Enemy_SprAttrib,x
+  sta Enemy_SprAttrib,x
+  lda R0
+  and #DRAW_HOLD
+  beq :+
+    rts
+  :
+  lda Enemy_State,x
+  and #%00100000
+  bne Defeated
+  lda Enemy_State,x
+  cmp #$05
+  beq Alt
+  and #%00001111
+  cmp #$04
+  beq Shell
+  lda Enemy_State,x
+  cmp #$02
+  bcc Move
+    ; The object's first frame holds the flags for the whole object
+    ldy Enemy_ID,x
+    lda ObjectFrameStart,y
+    tay
+    lda ObjectFrameAttr,y
+    and #ATTR_STUN_SHELL
+    bne Shell
+    lda ObjectFrameAttr,y
+    and #ATTR_STUN_DRAW
+    bne Defeated
+Move:
+  ldy #STATE_ENEMY_MOVE
+  lda R0
+  and #DRAW_ALT
+  beq Animate
+Alt:
+  ldy #STATE_ENEMY_ALT
+  jmp Animate
+Shell:
+  ldy #STATE_ENEMY_SHELL
+  jmp Revive
+Defeated:
+  ldy #STATE_ENEMY_DEFEATED
+  lda R0
+  and #DRAW_ALT
+  beq Revive
+    iny
+    jmp Hold
+Revive:
+  ; Shells and upside down koopas only wiggle in the last frames before waking up
+  lda EnemyIntervalTimer,x
+  cmp #$05
+  bcs Hold
+Animate:
+  ; d7 or d5 of the state, timers stopped or DRAW_STILL hold the first frame
+  lda Enemy_State,x
+  and #%10100000
+  ora TimerControl
+  bne Write
+  lda R0
+  and #DRAW_STILL
+  jmp Write
+Hold:
+  lda #1
+Write:
+  jsr SetAnimatedStateFrame
+  lda ObjectFrameFlip,y
+  sta EnemyVerticalFlip,x
+  lda ObjectFrameAttr,y
+  and #ATTR_OAM_FLIP_V
+  ora Enemy_SprAttrib,x
+  sta Enemy_SprAttrib,x
+  lda ObjectFrameAttr,y
+  and #ATTR_FACING
+  beq Exit
+    sta Enemy_MovingDir,x
 Exit:
   rts
 .endproc
 
-.proc ProcessGoomba
+; Throwing (d3) shows alt. Jumping or stunned holds the first walking frame
+.proc HammerBroDrawState
   lda Enemy_State,x
-  cmp #$02              ;check for defeated state
-  bcc Walking           ;if not defeated, go ahead and animate
-    ; check if the death is from being bumped or shell killed
-    ldy #STATE_GOOMBA_DEFEATED
-    and #%00100000 ; death from stomp or shell
-    bne :+
-      ; goomba was squished so use that state instead
-      ldy #STATE_GOOMBA_STOMPED
-    :
-    ; the sprite in CHR is upside down intentionally so let the flip happen anyway
-    lda Enemy_SprAttrib,x
-    ora #%10000000
-    sta Enemy_SprAttrib,x
-    jmp SetStateFrame
-Walking:
-  ldy #STATE_GOOMBA_WALKING
-  and #%00100000        ;check for d5 set in enemy object state
-  ora TimerControl      ;or timer disable flag set
-  jmp SetAnimatedStateFrame
-.endproc
-
-; Red, green and demoted koopas only differ in palette, which RunNormalEnemies sets from the object
-.proc ProcessKoopa
-  ; Reinitialize the flip flag, we'll set it later if we need to flip
-  lda #0
-  sta EnemyVerticalFlip,x
-  ldy #STATE_KOOPA_WALKING
-  lda Enemy_State,x
-  cmp #$02
-  bcc CheckRightSideUpShell
-    ; Koopa is upside down, and so we don't apply the flip bits here.
-    ldy #STATE_KOOPA_DEFEATED
-CheckRightSideUpShell:
-  and #%00001111
-  cmp #$04 ; enemy stomped
-  bne NormalKoopaAnimation
-    ; if the shell is right side up 
-    ldy #STATE_KOOPA_SHELL
-    ; Shell is upside down in OAM, so flip the koopa right side up
-    ; Add 2 px down offset
-    lda #MetaspriteOffset(2) | MSPR_VERTICAL_FLIP
-    sta EnemyVerticalFlip,x
-NormalKoopaAnimation:
-  lda Enemy_State,x
-  ; check for the animation bits
-  ; for d7 or d5, or check for timers stopped
-  and #%10100000
-  ora TimerControl
-  bne Hold
-    ; Only animate in the last 5 frame rules (shells wiggle before waking up)
-    lda EnemyIntervalTimer,x
-    cmp #$05
-    bcs Hold
-      lda #0
-      jmp SetAnimatedStateFrame
-Hold:
-  jmp SetStateFrame
-.endproc
-
-; Every paratroopa, the palette is set by RunNormalEnemies from the object
-.proc ProcessParatroopa
-  ldy #STATE_PARATROOPA_FLYING
-  lda Enemy_State,x
-  ; check for the animation bits
-  ; for d7 or d5, or check for timers stopped
-  and #%10100000
-  ora TimerControl
-  jmp SetAnimatedStateFrame
-.endproc
-
-.proc ProcessBulletBill
-  lda #BULLET_PALETTE
-  ldy EnemyFrameTimer,x       ;get timer for enemy object
-  beq :+                   ;if expired, do not set priority bit
-    ora #%00100000              ;otherwise do so
-: 
-  sta Enemy_SprAttrib,x                      ;set new sprite attributes
-  ldy #STATE_BULLET_BILL_FLYING
-  jsr SetStateFrame
-  jmp SprObjectOffscrChk
-.endproc
-
-.proc ProcessPodoboo
-  ldy #STATE_PODOBOO_FLYING
-  jsr SetStateFrame
-  ; The only real decision we have to make is
-  ; if it died or its going down, flip it upside down
-  ldy #0
-  lda Enemy_State,x
-  and #%00100000
-  beq :+
-    ; if dead
-    ldy #OAM_FLIP_V
-  :
-  lda Enemy_Y_Speed,x
-  bmi :+
-    ; if going down
-    ldy #OAM_FLIP_V
-  :
-  tya
-  sta Enemy_SprAttrib,x
-  rts
-.endproc
-
-
-.proc ProcessBuzzyBeetle
-  ; Reinitialize the flip flag, we'll set it later if we need to flip
-  lda #0
-  sta EnemyVerticalFlip,x
-  lda Enemy_State,x
-  cmp #$02
-  bcc Walking
-  and #%00001111
-  cmp #$04 ; enemy stomped
-  bne Defeated
-    ; if the shell is right side up 
-    ; Shell is upside down in OAM, so flip the buzzy right side up
-    ; Add 2 px down offset
-    lda #MetaspriteOffset(2) | MSPR_VERTICAL_FLIP
-    sta EnemyVerticalFlip,x
-    ldy #STATE_BUZZY_BEETLE_SHELL
-    jmp SetStateFrame
-Defeated:
-  ldy #STATE_BUZZY_BEETLE_DEFEATED
-  jmp SetStateFrame
-Walking:
-  ldy #STATE_BUZZY_BEETLE_WALKING
-  ; check for the animation bits
-  ; for d7 or d5, or check for timers stopped
-  and #%10100000
-  ora TimerControl      ;or timer disable flag set
-  jmp SetAnimatedStateFrame
-.endproc
-
-; Swimming and flying cheep cheeps, the palette is set by RunNormalEnemies from the object
-.proc ProcessCheepCheep
-  ; d5 is set when the enemy is dead
-  lda Enemy_State,x
-  and #%00100000
-  beq Alive
-    lda #MSPR_VERTICAL_FLIP
-    sta EnemyVerticalFlip,x
-    ldy #STATE_CHEEP_CHEEP_DEFEATED
-    jmp SetStateFrame
-Alive:
-  ldy #STATE_CHEEP_CHEEP_SWIMMING
-  lda Enemy_State,x
-  ; check for the animation bits
-  and #%10100000
-  ora TimerControl      ;or timer disable flag set
-  jmp SetAnimatedStateFrame
-.endproc
-
-.proc ProcessBlooper
-  ; d5 is set when the enemy is dead
-  lda Enemy_State,x
-  and #%00100000
-  beq Alive
-    lda #MSPR_VERTICAL_FLIP
-    sta EnemyVerticalFlip,x
-    ldy #STATE_BLOOPER_DEFEATED
-    jmp SetStateFrame
-Alive:
-  ldy #STATE_BLOOPER_DRIFT
-  lda EnemyIntervalTimer,x
-  ; Greater than 5 means it is between strokes
-  cmp #$05
-  bcs Write
-    ; if the timer is set to 1, don't animate
-    cmp #1
-    beq Write
-      ; Check if the timers are running
-      lda Enemy_State,x        ;check saved enemy state
-      and #%10100000      ;for d7 or d5, or check for timers stopped
-      ora TimerControl
-      bne Write   ;if either condition true, branch
-        ldy #STATE_BLOOPER_PUSH
-Write:
-  jmp SetStateFrame
-.endproc
-
-.proc ProcessHammerBro
-  ; d5 is set when the enemy is dead
-  lda Enemy_State,x
-  and #%00100000
-  beq Alive
-    lda #MSPR_VERTICAL_FLIP
-    sta EnemyVerticalFlip,x
-    ldy #STATE_HAMMER_BRO_DEFEATED
-    lda Enemy_State,x        ;like vanilla, killed mid-throw (d3 set) keeps the first throwing frame
-    and #%00001000
-    beq :+
-      ldy #STATE_HAMMER_BRO_THROWING
-    :
-    jmp SetStateFrame
-Alive:
-  ldy #STATE_HAMMER_BRO_WALKING
-  lda Enemy_State,x
-  beq Animate  ;branch if not in normal enemy state
+  beq Draw
   and #%00001000
-  beq Hold   ;if d3 not set, don't animate
-    ldy #STATE_HAMMER_BRO_THROWING
-Animate:
-  lda Local_ed                 ;check saved enemy state
-  and #%10100000          ;for d7 or d5, or check for timers stopped
-  ora TimerControl
-  jmp SetAnimatedStateFrame
-Hold:
-  jmp SetStateFrame
+  bne Throw
+    lda #DRAW_STILL
+    jmp DrawEnemyWith
+Throw:
+  lda #DRAW_ALT
+Draw:
+  jmp DrawEnemyWith
 .endproc
 
-.proc ProcessLakitu
+; Alt is the push of a swim stroke
+.proc BlooperDrawState
+  lda EnemyIntervalTimer,x
+  cmp #$05
+  bcs Drift
+  cmp #$01
+  beq Drift
   lda Enemy_State,x
-  and #%00100000            ;check for d5 set in enemy state
-  beq Alive
-    lda #MSPR_VERTICAL_FLIP
-    sta EnemyVerticalFlip,x
-    ldy #STATE_LAKITU_DEFEATED
-    jmp SetStateFrame
-Alive:
-  ldy #STATE_LAKITU_FLYING
+  and #%10100000
+  ora TimerControl
+  bne Drift
+    lda #DRAW_ALT
+    jmp DrawEnemyWith
+Drift:
+  lda #0
+  jmp DrawEnemyWith
+.endproc
+
+; Alt while about to throw a spiny
+.proc LakituDrawState
   lda FrenzyEnemyTimer
   cmp #$10
+  lda #0
   bcs :+
-    ; about to throw a spiny
-    ldy #STATE_LAKITU_THROWING
+    lda #DRAW_ALT
   :
-  jmp SetStateFrame
+  jmp DrawEnemyWith
 .endproc
 
-.proc ProcessSpiny
+; Behind the background while leaving the cannon
+.proc BulletBillDrawState
+  lda EnemyFrameTimer,x
+  beq :+
+    lda #DRAW_BEHIND
+  :
+  jmp DrawEnemyWith
+.endproc
+
+; Upside down while falling or defeated
+.proc PodobooDrawState
   lda Enemy_State,x
-  cmp #$05 ; Egg state
-  bne NotEgg
-    ; Manually set the egg to look to the left (vanilla does right?)
-    lda #1
-    sta Enemy_MovingDir,x
-    ldy #STATE_SPINY_EGG
-    jmp Animate
-NotEgg:
-  and #%00100000        ;d5 is set when the enemy is dead
-  beq Walking
-    lda #MSPR_VERTICAL_FLIP
-    sta EnemyVerticalFlip,x
-    ldy #STATE_SPINY_DEFEATED
-    jmp SetStateFrame
-Walking:
-  ldy #STATE_SPINY_WALKING
-Animate:
-  lda Local_ed                 ;check saved enemy state
-  and #%10100000          ;for d7 or d5, or check for timers stopped
-  ora TimerControl
-  jmp SetAnimatedStateFrame
+  and #%00100000
+  bne Flip
+  lda Enemy_Y_Speed,x
+  bmi Up
+Flip:
+  lda #DRAW_FLIP
+  jmp DrawEnemyWith
+Up:
+  lda #0
+  jmp DrawEnemyWith
+.endproc
+
+; Always behind the background to look like it is inside the pipe. Keeps its metasprite while timers are
+; stopped, or while it waits in the pipe
+.proc PiranhaPlantDrawState
+  lda TimerControl
+  bne Hold
+  lda PiranhaPlant_Y_Speed,x
+  bmi Draw
+  lda EnemyFrameTimer,x
+  beq Draw
+Hold:
+  lda #DRAW_BEHIND | DRAW_HOLD
+  jmp DrawEnemyWith
+Draw:
+  lda #DRAW_BEHIND
+  jmp DrawEnemyWith
 .endproc
 
 ; GreenKoopa            = $00
