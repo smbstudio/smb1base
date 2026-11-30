@@ -311,7 +311,7 @@ DRAW_FLIP   = %10000000 ; OAM vertical flip
 ; The draw method for ENEMY type objects. The slot comes from Enemy_State, or from the draw hook:
 ;   defeated - d5 set, or state >= $02 (knocked upside down) for objects with ATTR_STUN_DRAW.
 ;              Its second frame shows while waking up, or when killed with DRAW_ALT set (hammer bro mid-throw)
-;   alt      - state $05 (spiny egg), or DRAW_ALT
+;   alt      - state $05 for hatching objects (spiny egg), or DRAW_ALT
 ;   shell    - low nibble $04 (stomped shell, squished goomba), or state >= $02 for objects with
 ;              ATTR_STUN_SHELL (a goomba squished in mid air falls in state $02, then lands in $03)
 ;   move     - otherwise
@@ -333,9 +333,14 @@ DRAW_FLIP   = %10000000 ; OAM vertical flip
   and #%00100000
   bne Defeated
   lda Enemy_State,x
-  cmp #$05
-  beq Alt
-  and #%00001111
+  cmp #$05                  ;the egg state shows alt for hatching objects (spiny egg),
+  bne :+                    ;move for the others
+    ldy Enemy_ID,x
+    lda ObjectFlags3,y
+    and #OBJFLAG3_HATCH
+    bne Alt
+    beq Move
+: and #%00001111
   cmp #$04
   beq Shell
   lda Enemy_State,x
