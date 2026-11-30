@@ -1327,19 +1327,21 @@ EnemyToBGCollisionDet:
       jsr SubtEnemyYPos        ;otherwise, do a subroutine here
       bcc ExEBG                ;if enemy vertical coord + 62 < 68, branch to leave
       ldy Enemy_ID,x
-      cpy #Spiny               ;if enemy object is not spiny, branch elsewhere
-      bne DoIDCheckBGColl
+      lda ObjectFlags3,y       ;hatching objects (spiny) skip it near the top of the screen,
+      and #OBJFLAG3_HATCH      ;where lakitu throws the eggs
+      beq DoIDCheckBGColl
       lda Enemy_Y_Position,x
       cmp #$25                 ;if enemy vertical coordinate < 36 branch to leave
       bcc ExEBG
 
 DoIDCheckBGColl:
-       cpy #GreenParatroopaJump ;check for some other enemy object
-       bne HBChk                ;branch if not found
-       jmp EnemyJump            ;otherwise jump elsewhere
-HBChk: cpy #HammerBro           ;check for hammer bro
-       bne CInvu                ;branch if not found
-       jmp HammerBroBGColl      ;otherwise jump elsewhere
+       lda MoveVertical,y       ;bouncing objects (jumping paratroopa) jump off the ground
+       cmp #MOVE_V_BOUNCE
+       bne HBChk
+       jmp EnemyJump
+HBChk: cmp #MOVE_HAMMER_BRO     ;the hammer bro module has its own
+       bne CInvu
+       jmp HammerBroBGColl
 CInvu: lda ObjectFlags,y         ;branch to leave if not a walker
        and #OBJFLAG_WALKER
        beq ExEBG                ;(ExEBGChk is out of range, both are rts)
@@ -1457,11 +1459,12 @@ ChkLandedEnemyState:
            lda Enemy_State,x         ;load enemy state again (why?)
            cmp #$02                  ;if not in $02 state (used by koopas and buzzy beetles)
            bne ProcEnemyDirection    ;then branch elsewhere
+           ldy Enemy_ID,x            ;quick revive objects (spiny) get no stun timer
+           lda ObjectFlags3,y
+           and #OBJFLAG3_QUICK_REVIVE
+           eor #OBJFLAG3_QUICK_REVIVE
+           beq SetForStn
            lda #$10                  ;load default timer here
-           ldy Enemy_ID,x            ;check enemy identifier for spiny
-           cpy #Spiny
-           bne SetForStn             ;branch if not found
-           lda #$00                  ;set timer for $00 if spiny
 SetForStn: sta EnemyIntervalTimer,x  ;set timer here
            lda #$03                  ;set state here, apparently used to render
            sta Enemy_State,x         ;upside-down koopas and buzzy beetles
@@ -1473,8 +1476,9 @@ ProcEnemyDirection:
          lda ObjectFlags,y         ;branch if found
          and #OBJFLAG_SQUISH
          bne LandEnemyInitState
-         cpy #Spiny                ;check for spiny
-         bne InvtD                 ;branch if not found
+         lda ObjectFlags3,y        ;check for hatching (spiny)
+         and #OBJFLAG3_HATCH
+         beq InvtD                 ;branch if not found
          lda #$01
          sta Enemy_MovingDir,x     ;send enemy moving to the right by default
          lda #$08

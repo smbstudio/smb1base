@@ -269,10 +269,18 @@ function generateObjects(a, settings) {
   //   no_offscreen_kill - flying cheep cheep: never erased for leaving the screen
   //   early_despawn     - hammer bro, piranha plant: erased 56 pixels sooner past the left edge
   //   no_right_despawn  - piranha plant, flagpole flag, star flag, jumpspring: not erased past the right edge
+  //   hatch             - spiny: state $05 is its egg, drawn with the alt state (lakitu throws spinies in it, or
+  //                       spawn.state 5). No ground collision above y $25, and landing (the egg hatching, or
+  //                       after a fall) sends it right at speed 8, turning to face the player 7 frames out of 8
+  //   quick_revive      - spiny: revives as soon as it lands after a bump from below
   FLAG_TABLES.forEach((flags, i) => {
     for (const [name, bit] of Object.entries(flags)) a.assign(`OBJFLAG${i ? i + 1 : ""}_${name}`, bit);
   });
   for (const [name, bit] of Object.entries(SPAWN_BITS)) a.assign(`SPAWN_${name}`, bit);
+  // MoveVertical values: the vertical modes, then the modules. MoveHorizontal: the horizontal modes
+  MOVE_VERTICAL.forEach((mode, i) => a.assign(`MOVE_V_${mode.toUpperCase()}`, i));
+  Object.keys(MOVE_MODULES).forEach((module, i) => a.assign(`MOVE_${module.toUpperCase()}`, MOVE_VERTICAL.length + i));
+  MOVE_HORIZONTAL.forEach((mode, i) => a.assign(`MOVE_H_${mode.toUpperCase()}`, i));
   const CYCLES = [2, 4, 8, 16, 32, 64, 128, 256];
   for (const [name, bit] of Object.entries(FRAME_ATTRS)) a.assign(`ATTR_${name}`, bit);
   const isName = v => typeof v === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v);
@@ -341,6 +349,25 @@ function generateObjects(a, settings) {
     if (spawn.keep_y_speed !== undefined && typeof spawn.keep_y_speed !== "boolean") fail("spawn: keep_y_speed must be true or false");
     return spawn;
   };
+  // Checks a behavior's movement, returns the init routine it needs (undefined for none)
+  const checkMovement = (movement, fail) => {
+    if (movement === null || typeof movement !== "object" || Array.isArray(movement)) {
+      fail("movement must be {vertical, horizontal} or {module}");
+    }
+    if (movement.module !== undefined) {
+      if (Object.keys(movement).length !== 1) fail("movement: a module moves on both axes, it can't have vertical or horizontal");
+      if (!Object.hasOwn(MOVE_MODULES, movement.module)) {
+        fail(`movement: unknown module ${JSON.stringify(movement.module)}, one of ${Object.keys(MOVE_MODULES).join(", ")}`);
+      }
+      return MOVE_MODULES[movement.module].init;
+    }
+    if (Object.keys(movement).some(k => !["vertical", "horizontal"].includes(k))) fail("movement: only vertical and horizontal, or module");
+    if (!MOVE_VERTICAL.includes(movement.vertical)) fail(`movement: vertical must be one of ${MOVE_VERTICAL.join(", ")}`);
+    if (!MOVE_HORIZONTAL.includes(movement.horizontal)) fail(`movement: horizontal must be one of ${MOVE_HORIZONTAL.join(", ")}`);
+    // MoveNormalEnemy moves walkers on both axes, slowing them down while they fall
+    if (movement.vertical === "gravity" && movement.horizontal !== "constant") fail("movement: gravity only works with horizontal constant");
+    return movement.vertical === "oscillate" || movement.horizontal === "oscillate" ? "InitMoveModes" : undefined;
+  };
   // Returns the bits for each flag table
   const checkFlags = (flags, fail) => {
     if (!Array.isArray(flags)) fail("flags must be an array");
@@ -358,8 +385,17 @@ function generateObjects(a, settings) {
     if (!/^[a-z][a-z0-9_]*$/.test(behavior?.name ?? "")) fail("name must be a lower case identifier");
     if (behaviors.has(behavior.name)) fail("duplicate name");
     // Without init the object only gets its spawn values
-    if ((behavior.init !== undefined && !isName(behavior.init)) || !isName(behavior.update)) fail("init and update must be asm routine names");
+    if (behavior.init !== undefined && !isName(behavior.init)) fail("init must be an asm routine name");
     if (behavior.normal !== undefined && typeof behavior.normal !== "boolean") fail("normal must be true or false");
+    // Normal enemies pick a movement, the others name their update routine
+    if (behavior.normal) {
+      if (behavior.update !== undefined) fail("normal enemies pick a movement instead of an update routine");
+      const init = checkMovement(behavior.movement, fail);
+      if (init && behavior.init !== undefined) fail(`the movement runs ${init} when the object spawns, so the behavior can't have an init routine`);
+    } else {
+      if (!isName(behavior.update)) fail("update must be an asm routine name");
+      if (behavior.movement !== undefined) fail("only normal enemies have a movement");
+    }
     if (behavior.run !== undefined && (!isName(behavior.run) || behavior.normal)) {
       fail("run must be an asm routine name, and normal enemies always run RunNormalEnemies");
     }
@@ -467,6 +503,12 @@ function generateObjects(a, settings) {
       throw new Error(`project_settings.json object ${object.name}: demote_to: unknown object ${JSON.stringify(object.demote_to)}`);
     }
     demotes.set(object.id, nameToId.get(object.demote_to));
+    // Demoting changes the id without running the init code
+    const target = byId.get(nameToId.get(object.demote_to));
+    const movement = behaviors.get(target.behavior).movement;
+    if (movement && checkMovement(movement, () => {})) {
+      throw new Error(`project_settings.json object ${object.name}: demote_to: ${target.name}'s movement needs init code, which a demote doesn't run`);
+    }
   }
 
   // BoundBoxCtrlData: the vanilla boxes keep their index, as code sets them by number. Each object box that
@@ -484,12 +526,19 @@ function generateObjects(a, settings) {
 
   const label = sym => ({ op: "sym", sym });
   const ids = (from, to) => Array.from({ length: to - from }, (_, i) => byId.get(from + i));
-  const routine = (object, field, fallback) => (object && behaviors.get(object.behavior))?.[field] ?? fallback;
   const behaviorOf = object => object && behaviors.get(object.behavior);
+  const movementOf = object => behaviorOf(object)?.movement;
+  const initOf = object => {
+    const behavior = behaviorOf(object);
+    return behavior?.init ?? (behavior?.movement && checkMovement(behavior.movement, () => {})) ?? "NoInitCode";
+  };
+  // EnemyMovementSubs entry of a normal enemy
+  const moverOf = movement => movement.module !== undefined ? MOVE_MODULES[movement.module].update
+    : movement.vertical === "gravity" ? "MoveNormalEnemy" : "MoveComposed";
   const count = Math.max(...byId.keys()) + 1;
   return {
     // Each one is a JumpEngine table indexed by id, emitted right after the jsr
-    init: ids(0, Math.max(INIT_COUNT, count)).map(o => label(routine(o, "init", "NoInitCode"))),
+    init: ids(0, Math.max(INIT_COUNT, count)).map(o => label(initOf(o))),
     run: ids(0, Math.max(RUN_COUNT, count)).map(o => {
       const behavior = behaviorOf(o);
       return label(behavior?.normal ? "RunNormalEnemies" : behavior?.run ?? behavior?.update ?? "NoRunCode");
@@ -497,7 +546,7 @@ function generateObjects(a, settings) {
     // EnemyMovementSubs, called from the run routine of normal enemies and behaviors with one
     movement: ids(0, count).map(o => {
       const behavior = behaviorOf(o);
-      return label(behavior?.normal || behavior?.run ? behavior.update : "NoMoveCode");
+      return label(behavior?.normal ? moverOf(behavior.movement) : behavior?.run ? behavior.update : "NoMoveCode");
     }),
     draw: ids(0, count).map(o => {
       const behavior = behaviorOf(o);
@@ -515,6 +564,14 @@ function generateObjects(a, settings) {
         StompPoints: all.map(id => scores.get(id)?.stomp ?? 0),
         DefeatPoints: all.map(id => scores.get(id)?.defeat ?? POINTS[200]),
         DemoteTo: all.map(id => demotes.get(id) ?? id),
+        // Read by MoveComposed, InitMoveModes and EnemyToBGCollisionDet
+        MoveVertical: all.map(id => {
+          const movement = movementOf(byId.get(id));
+          if (!movement) return 0;
+          return movement.module !== undefined ? MOVE_VERTICAL.length + Object.keys(MOVE_MODULES).indexOf(movement.module)
+            : MOVE_VERTICAL.indexOf(movement.vertical);
+        }),
+        MoveHorizontal: all.map(id => MOVE_HORIZONTAL.indexOf(movementOf(byId.get(id))?.horizontal ?? "none")),
       };
     })(),
     boundBoxes,
@@ -569,8 +626,31 @@ const FLAGS = { NORMAL: 1, STOMP_FROM_ABOVE: 2, WALKER: 4, DEMOTE: 8, FIREPROOF:
 const FLAGS2 = {
   SPIKY: 1, SHELL: 4, NO_ENEMY_COLLIDE: 8, DESPAWN_ON_DEFEAT: 16, FLOAT_STUN: 32, KEEP_DIR_ON_STUN: 64,
 };
-const FLAGS3 = { NO_FALL_SLOW: 1, NO_OFFSCREEN_KILL: 2, EARLY_DESPAWN: 4, NO_RIGHT_DESPAWN: 8 };
+const FLAGS3 = { NO_FALL_SLOW: 1, NO_OFFSCREEN_KILL: 2, EARLY_DESPAWN: 4, NO_RIGHT_DESPAWN: 8, HATCH: 16, QUICK_REVIVE: 32 };
 const FLAG_TABLES = [FLAGS, FLAGS2, FLAGS3];
+
+// Normal enemy movement (behaviors[].movement): a vertical and a horizontal mode, or a module.
+// The order is the MOVE_V_* / MOVE_H_* value, MoveComposed's jump tables follow it.
+//   gravity   - walker: falls, lands, gets stunned and revives (MoveNormalEnemy, which moves it horizontally too)
+//   bounce    - jumps again each time it lands (jumping paratroopa)
+//   oscillate - vertical: drifts to its start, then swings around a point 48 pixels below it (32 above in the
+//               lower half of the screen; red paratroopa). Horizontal: swings back and forth (green flying
+//               paratroopa)
+//   sway      - a pixel up or down every fourth frame (green flying paratroopa)
+//   constant  - moves at Enemy_X_Speed
+const MOVE_VERTICAL = ["none", "gravity", "bounce", "oscillate", "sway"];
+const MOVE_HORIZONTAL = ["none", "constant", "oscillate"];
+// Bespoke movement code. init runs after InitEnemy when the object spawns, update every frame
+const MOVE_MODULES = {
+  hammer_bro: { init: "InitHammerBro", update: "ProcHammerBro" },
+  lakitu: { init: "InitLakitu", update: "MoveLakitu" },
+  blooper: { update: "MoveBloober" },
+  piranha_plant: { init: "InitPiranhaPlant", update: "MovePiranhaPlant" },
+  podoboo: { init: "InitPodoboo", update: "MovePodoboo" },
+  cheep_swim: { init: "InitCheepCheep", update: "MoveSwimmingCheepCheep" },
+  cheep_fly: { init: "InitFlyingCheepCheep", update: "MoveFlyingCheepCheep" },
+  bullet_bill: { update: "MoveBulletBill" },
+};
 // Points to SetupFloateyNumber values
 const POINTS = { 100: 1, 200: 2, 400: 3, 500: 4, 800: 5, 1000: 6, 2000: 7, 4000: 8, 5000: 9, 8000: 10 };
 

@@ -23,19 +23,22 @@
 ;   The ENEMY draw method (DrawEnemy) draws every normal enemy. Its states are fixed slots, picked from Enemy_State
 ;   and the behavior's draw hook:
 ;       move      - Default
-;       alt       - State $05 (spiny egg) or the hook's DRAW_ALT (throwing, swim stroke). Default: move
+;       alt       - State $05 for hatch objects (spiny egg) or the hook's DRAW_ALT (throwing, swim stroke). Default: move
 ;       shell     - Low nibble $04 (stomped shell, squished goomba). Objects with the squish flag also show it
 ;                   for state $02 and up (squished in mid air). Default: defeated
 ;       defeated  - d5 set. Objects that list a shell also show it for state $02 and up (knocked upside down).
 ;                   The second frame shows while waking up, or when killed with DRAW_ALT set. Default: move frame 1
 ;
-;   "behaviors": [ {name, init, update, normal, run, draw, draw_hook, flags, spawn, fixed_id}, ... ]
+;   "behaviors": [ {name, init, update, movement, normal, run, draw, draw_hook, flags, spawn, fixed_id}, ... ]
 ;     The code an object runs. The init, run, movement and draw JumpEngine tables (indexed by id) and ObjectFlags
 ;     are generated from these. Any behavior works at any id (0-127).
-;       init      - Routine run when the object spawns, after InitEnemy set its spawn values. Optional
-;       update    - Normal enemies and behaviors with run: movement code, called through EnemyMovementSubs.
-;                   Others: the routine run every frame
-;       normal    - true for normal enemies: RunNormalEnemies runs them (draw method, collisions, then update),
+;       init      - Routine run when the object spawns, after InitEnemy set its spawn values. Optional, and not
+;                   allowed when the movement has its own (modules, oscillate modes)
+;       movement  - Normal enemies only: {vertical, horizontal} modes or {module}, see MOVE_VERTICAL and
+;                   MOVE_MODULES in src/project_settings.js. The generator picks the init and update routines
+;       update    - Behaviors with run: movement code, called through EnemyMovementSubs.
+;                   Others, except normal enemies: the routine run every frame
+;       normal    - true for normal enemies: RunNormalEnemies runs them (draw method, collisions, then movement),
 ;                   and they get OBJFLAG_NORMAL, which the engine checks in place of vanilla's "id below $15"
 ;       run       - Routine run every frame that calls update through EnemyMovementSubs (RunLargePlatform).
 ;                   Not for normal enemies

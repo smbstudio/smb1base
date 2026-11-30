@@ -365,7 +365,7 @@ function behaviorSelect(object) {
     ...choices.map(b => el("option", { value: b.name, textContent: title(b.name) })));
   select.value = object.behavior ?? "";
   const behavior = behaviorOf(object);
-  const code = behavior && [...(behavior.init ? [`init ${behavior.init}`] : []), ...(behavior.run ? [`run ${behavior.run}`] : []), `update ${behavior.update}`].join(", ");
+  const code = behavior && [...(behavior.init ? [`init ${behavior.init}`] : []), ...(behavior.run ? [`run ${behavior.run}`] : []), ...(behavior.update ? [`update ${behavior.update}`] : []), ...(behavior.movement ? [`movement ${Object.values(behavior.movement).join(" + ")}`] : [])].join(", ");
   const help = behavior && el("div", { className: "help", textContent: [behavior.description, code].filter(Boolean).join(". ") });
   return el("div", {}, select, help);
 }

@@ -365,26 +365,67 @@ ExPHC:  rts
 
 
 ;--------------------------------
-;$00 - used to store adder for movement, also used as adder for platform
-;$01 - used to store maximum value for secondary counter
+; Moves the normal enemies whose behavior picks a vertical and a horizontal mode (behaviors[].movement in
+; project_settings.json), vertical first. Walkers (gravity) run MoveNormalEnemy instead, which does both.
+; The MOVE_V_* and MOVE_H_* values index the tables here, so they're checked against the generator's.
+.assert MOVE_V_NONE = 0 && MOVE_V_BOUNCE = 2 && MOVE_V_OSCILLATE = 3 && MOVE_V_SWAY = 4, error, "MoveComposed's vertical modes changed"
+.assert MOVE_H_NONE = 0 && MOVE_H_CONSTANT = 1 && MOVE_H_OSCILLATE = 2, error, "MoveComposed's horizontal modes changed"
 
-MoveFlyGreenPTroopa:
-        jsr XMoveCntr_GreenPTroopa ;do sub to increment primary and secondary counters
-        jsr MoveWithXMCntrs        ;do sub to move green paratroopa accordingly, and horizontally
-        ldy #$01                   ;set Y to move green paratroopa down
+MoveComposed:
+  lda Enemy_State,x
+  and #%00100000             ;defeated enemies fall (vanilla paratroopas never get here
+  jne MoveDefeatedEnemy      ;defeated, they're demoted first)
+  ldy Enemy_ID,x
+  lda MoveVertical,y
+  jsr VerticalMode
+  ldy Enemy_ID,x
+  lda MoveHorizontal,y
+  jsr JumpEngine
+  .word NoMoveCode, MoveEnemyHorizontally, MoveXOscillate
+
+VerticalMode:
+  jsr JumpEngine             ;gravity isn't in here, its objects never run MoveComposed
+  .word NoMoveCode, NoMoveCode, MoveJ_EnemyVertically, MoveYOscillate, MoveYSway
+
+;--------------------------------
+MoveXOscillate:
+  lda Enemy_Y_Speed,x
+  pha
+  lda XOscPrimaryCounter,x
+  sta XMovePrimaryCounter,x
+  lda XOscSecondaryCounter,x
+  sta XMoveSecondaryCounter,x
+  jsr XMoveCntr_GreenPTroopa ;do sub to increment primary and secondary counters
+  jsr MoveWithXMCntrs        ;do sub to move accordingly, and horizontally
+  lda XMovePrimaryCounter,x
+  sta XOscPrimaryCounter,x
+  lda XMoveSecondaryCounter,x
+  sta XOscSecondaryCounter,x
+  pla
+  sta Enemy_Y_Speed,x
+  rts
+
+;--------------------------------
+; Vertical sway (vanilla green flying paratroopa): a pixel up or down every fourth frame
+MoveYSway:
+        ldy #$01                   ;set Y to move down
         lda FrameCounter
         and #%00000011             ;check frame counter 2 LSB for any bits set
         bne NoMGPT                 ;branch to leave if set to move up/down every fourth frame
         lda FrameCounter
         and #%01000000             ;check frame counter for d6 set
-        bne YSway                  ;branch to move green paratroopa down if set
-        ldy #$ff                   ;otherwise set Y to move green paratroopa up
+        bne YSway                  ;branch to move down if set
+        ldy #$ff                   ;otherwise set Y to move up
 YSway:  sty R0                     ;store adder here
         lda Enemy_Y_Position,x
         clc                        ;add or subtract from vertical position
-        adc R0                     ;to give green paratroopa a wavy flight
+        adc R0                     ;to give a wavy flight
         sta Enemy_Y_Position,x
 NoMGPT: rts                        ;leave!
+
+;--------------------------------
+;$00 - used to store adder for movement, also used as adder for platform
+;$01 - used to store maximum value for secondary counter
 
 XMoveCntr_GreenPTroopa:
          lda #$13                    ;load preset maximum value for secondary counter
@@ -2819,13 +2860,13 @@ ExPlPos: rts
 
 ;--------------------------------
 
-ProcMoveRedPTroopa:
+MoveYOscillate:
   lda Enemy_Y_Speed,x
   ora Enemy_Y_MoveForce,x     ;check for any vertical force or speed
   bne MoveRedPTUpOrDown       ;branch if any found
   sta Enemy_YMoveForceFractional,x       ;initialize something here
   lda Enemy_Y_Position,x      ;check current vs. original vertical coordinate
-  cmp RedPTroopaOrigXPos,x
+  cmp YOscOrigPos,x
   bcs MoveRedPTUpOrDown       ;if current => original, skip ahead to more code
       lda FrameCounter            ;get frame counter
       and #%00000111              ;mask out all but 3 LSB
@@ -2836,7 +2877,7 @@ NoIncPT:
 
 MoveRedPTUpOrDown:
   lda Enemy_Y_Position,x      ;check current vs. central vertical coordinate
-  cmp RedPTroopaCenterYPos,x
+  cmp YOscCenterPos,x
   bcc MovPTDwn                ;if current < central, jump to move downwards
     jmp MoveRedPTroopaUp        ;otherwise jump to move upwards
 MovPTDwn:
@@ -3095,18 +3136,28 @@ SmallBBox:
 
 ;--------------------------------
 
-; Runs after InitEnemy. The adc relies on JumpEngine leaving the carry clear
-InitRedPTroopa:
-  ldy #$30                    ;load central position adder for 48 pixels down
-  lda Enemy_Y_Position,x      ;set vertical coordinate into location to
-  sta RedPTroopaOrigXPos,x    ;be used as original vertical coordinate
-  bpl GetCent                 ;if vertical coordinate < $80
-  ldy #$e0                    ;if => $80, load position adder for 32 pixels up
-GetCent:
-  tya                         ;send central position adder to A
-  adc Enemy_Y_Position,x      ;add to current vertical coordinate
-  sta RedPTroopaCenterYPos,x  ;store as central vertical coordinate
-  rts
+; Runs after InitEnemy for objects with an oscillating movement mode
+InitMoveModes:
+  ldy Enemy_ID,x
+  lda MoveHorizontal,y
+  cmp #MOVE_H_OSCILLATE
+  bne :+
+    lda #$00                    ;start the counters at rest (vanilla: the spawn X speed of 0
+    sta XOscPrimaryCounter,x    ;and InitVStf's Y speed)
+    sta XOscSecondaryCounter,x
+: lda MoveVertical,y
+  cmp #MOVE_V_OSCILLATE
+  bne :++
+    ldy #$30                    ;load central position adder for 48 pixels down
+    lda Enemy_Y_Position,x      ;set vertical coordinate into location to
+    sta YOscOrigPos,x           ;be used as original vertical coordinate
+    bpl :+                      ;if vertical coordinate < $80
+      ldy #$e0                  ;if => $80, load position adder for 32 pixels up
+:   tya                         ;send central position adder to A
+    clc                         ;(vanilla's carry was clear from JumpEngine's asl)
+    adc Enemy_Y_Position,x      ;add to current vertical coordinate
+    sta YOscCenterPos,x         ;store as central vertical coordinate
+: rts
 
 ;--------------------------------
 

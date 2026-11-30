@@ -63,7 +63,6 @@ LakituMoveSpeed := Enemy_X_Speed
 PiranhaPlant_Y_Speed := Enemy_X_Speed
 ExplosionGfxCounter := Enemy_X_Speed
 Jumpspring_FixedYPos := Enemy_X_Speed
-RedPTroopaCenterYPos := Enemy_X_Speed
 BlooperMoveSpeed := Enemy_X_Speed
 XMoveSecondaryCounter := Enemy_X_Speed
 CheepCheepMoveMFlag := Enemy_X_Speed
@@ -286,7 +285,6 @@ RESERVE AttributeBuffer, 7
 RESERVE SprObject_X_MoveForce, 1
 RESERVE Enemy_X_MoveForce, 21
 YPlatformTopYPos := Enemy_X_MoveForce
-RedPTroopaOrigXPos := Enemy_X_MoveForce
 
 
 RESERVE Player_YMoveForceFractional, 1
@@ -589,6 +587,13 @@ RESERVE WindFlag, 1
 
 .pushseg
 .segment "SRAM"
+
+; Per slot state of the enemy movement modes (MoveComposed), separate so any vertical mode pairs with any
+; horizontal one. Set by InitMoveModes when the object spawns, since SRAM is never cleared
+RESERVE YOscCenterPos, 6        ;vertical oscillate: center and starting vertical coordinate
+RESERVE YOscOrigPos, 6
+RESERVE XOscPrimaryCounter, 6   ;horizontal oscillate: the XMovePrimaryCounter and XMoveSecondaryCounter
+RESERVE XOscSecondaryCounter, 6 ;of the platforms, copied in around the shared code
 
 .if ::USE_SMB2J_FEATURES
 RESERVE LeavesXPos, 12

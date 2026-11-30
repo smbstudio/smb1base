@@ -142,8 +142,8 @@
       }
     },
     "objectFlag": {
-      "enum": ["stomp_from_above", "walker", "demote", "fireproof", "squish", "fireball_pass", "ledge_turn", "spiky", "shell", "no_enemy_collide", "despawn_on_defeat", "float_stun", "keep_dir_on_stun", "no_fall_slow", "no_offscreen_kill", "early_despawn", "no_right_despawn"],
-      "x-enum-labels": ["Stomped from above: also stomped when the player isn't falling but is clearly above it, like a flier passing under the player's feet (paratroopas, cheep cheeps, bullet bills, lakitu, spiny)", "Walker: lands on blocks, turns at bumps", "Demote: a shell, fireball or star turns it into its \"demote to\" object", "Fireproof: fireballs don't hurt it", "Squish: flattened when stomped (goomba)", "Fireball pass: fireballs pass through it", "Ledge turn: turns around at ledges", "Spiky: hurts the player when stomped (spiny, piranha plant, podoboo, bowser)", "Has a shell: when stunned it's a shell the player can kick, and a kicked shell knocks out enemies. Without it, touching a stunned enemy is a stomp or hurts (koopas, buzzy beetle)", "Ignores enemies: enemies and shells pass through it (lakitu, piranha plant)", "Despawns when defeated: erased instead of knocked out when hit by a shell, star or fireball (piranha plant)", "Floats when stunned: rises slowly when stunned (blooper)", "Keep direction when stunned: doesn't turn toward the player when stunned (bullet bills)", "Falls at full speed: not slowed down while falling (power-up)", "Never despawns: never erased for leaving the screen (flying cheep cheep)", "Despawns early: erased 56 pixels sooner past the left edge (hammer bro, piranha plant)", "Doesn't despawn to the right: not erased past the right edge (piranha plant, flags, jumpspring)"]
+      "enum": ["stomp_from_above", "walker", "demote", "fireproof", "squish", "fireball_pass", "ledge_turn", "spiky", "shell", "no_enemy_collide", "despawn_on_defeat", "float_stun", "keep_dir_on_stun", "no_fall_slow", "no_offscreen_kill", "early_despawn", "no_right_despawn", "hatch", "quick_revive"],
+      "x-enum-labels": ["Stomped from above: also stomped when the player isn't falling but is clearly above it, like a flier passing under the player's feet (paratroopas, cheep cheeps, bullet bills, lakitu, spiny)", "Walker: lands on blocks, turns at bumps", "Demote: a shell, fireball or star turns it into its \"demote to\" object", "Fireproof: fireballs don't hurt it", "Squish: flattened when stomped (goomba)", "Fireball pass: fireballs pass through it", "Ledge turn: turns around at ledges", "Spiky: hurts the player when stomped (spiny, piranha plant, podoboo, bowser)", "Has a shell: when stunned it's a shell the player can kick, and a kicked shell knocks out enemies. Without it, touching a stunned enemy is a stomp or hurts (koopas, buzzy beetle)", "Ignores enemies: enemies and shells pass through it (lakitu, piranha plant)", "Despawns when defeated: erased instead of knocked out when hit by a shell, star or fireball (piranha plant)", "Floats when stunned: rises slowly when stunned (blooper)", "Keep direction when stunned: doesn't turn toward the player when stunned (bullet bills)", "Falls at full speed: not slowed down while falling (power-up)", "Never despawns: never erased for leaving the screen (flying cheep cheep)", "Despawns early: erased 56 pixels sooner past the left edge (hammer bro, piranha plant)", "Doesn't despawn to the right: not erased past the right edge (piranha plant, flags, jumpspring)", "Drawn with the alt frames when set to state $05. It lands moving right, mostly turning to the player (spiny egg) and then changes to regular frames", "gets back up as soon as it lands after a bump from below (spiny)"]
     },
     "metaspriteRef": {
       "type": "string",
@@ -1031,8 +1031,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "name",
-          "update"
+          "name"
         ],
         "properties": {
           "name": {
@@ -1047,7 +1046,37 @@
           "update": {
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-            "description": "Routine that runs for the object every frame"
+            "description": "Objects that aren't normal enemies: routine that runs for the object every frame"
+          },
+          "movement": {
+            "description": "Normal enemies: how they move, a vertical and a horizontal mode or a bespoke module",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["vertical", "horizontal"],
+                "properties": {
+                  "vertical": {
+                    "enum": ["none", "gravity", "bounce", "oscillate", "sway"],
+                    "x-enum-labels": ["None", "Gravity: walks, falls off ledges, gets stunned and revives. Only with horizontal constant", "Bounce: jumps again each time it lands", "Oscillate: drifts to its start, then swings up and down around a point 48 pixels below it (32 above in the lower half of the screen)", "Sway: a pixel up or down every fourth frame"]
+                  },
+                  "horizontal": {
+                    "enum": ["none", "constant", "oscillate"],
+                    "x-enum-labels": ["None", "Constant: moves at its X speed", "Oscillate: swings back and forth"]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["module"],
+                "properties": {
+                  "module": {
+                    "enum": ["hammer_bro", "lakitu", "blooper", "piranha_plant", "podoboo", "cheep_swim", "cheep_fly", "bullet_bill"]
+                  }
+                }
+              }
+            ]
           },
           "normal": {
             "type": "boolean",
