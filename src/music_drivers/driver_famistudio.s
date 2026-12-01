@@ -18,7 +18,7 @@
 ; IMPORTANT: When you export the single file song data, famistudio will show a log that
 ; contains a list of settings that you MUST configure in order for the engine to work.
 ; Replace the contents of `build.audio.famistudio_defines` in `project_settings.json`
-; ("FamiStudio export settings" in the settings editor) with every setting that log lists.
+; ("FamiStudio export settings" in SMB Prop Edit) with every setting that log lists.
 
 ; NOTE: If you are using more than one bank for music, then you will need to update the segment layout in `src/segments.s`
 ; Inside you will find a list of lines that look something like
