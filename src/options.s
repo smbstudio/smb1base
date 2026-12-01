@@ -4,9 +4,10 @@
 
 ; Declarations can't be inside an include guard
 .jsinput settingsFile, "project_settings.json"
+.jsinput playerAnimationDefaultsFile, "src/player_animation_defaults.json"
 .jsinclude "src/project_settings.js"
 .jsbegin
-generateSettings(a, settingsFile.text);
+generateSettings(a, settingsFile.text, playerAnimationDefaultsFile.text);
 .jsend
 
 
@@ -52,7 +53,6 @@ bool_option MAPPER_MMC3
 bool_option MAPPER_MMC5
 bool_option USE_SMB2J_FEATURES
 bool_option MULTIPLE_POWERUPS_ON_SCREEN
-bool_option USE_LOOPING_ANIM_CYCLE
 bool_option USE_MOUSE_SUPPORT
 
 bool_option LEVEL_FORMAT_LDTK

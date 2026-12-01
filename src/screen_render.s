@@ -186,9 +186,9 @@ NoReset:
 ;   lda Sprite_Attributes+36       ;get empty sprite attributes
 ;   ora #%01000000                 ;set horizontal flip bit for bottom-right sprite
 ;   sta Sprite_Attributes+32       ;store and leave
-  lda #METASPRITE_SMALL_MARIO_STANDING
+  lda #PLAYER_LIVES_FRAME
   sta ObjectMetasprite
-  lda #CHR_SMALLMARIO
+  lda #PLAYER_LIVES_BANK
   sta PlayerChrBank
   inc ReloadCHRBank
   lda IntermediatePlayerData+0

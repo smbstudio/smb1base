@@ -3,7 +3,7 @@
  * that everything should use. The purpose is to centralize parsing the project options
  * into the same place.
  */
-function generateSettings(a, settingsText) {
+function generateSettings(a, settingsText, animationDefaultsText) {
   const settings = JSON.parse(settingsText);
 
   const fail = (path, message) => { throw new Error(`project_settings.json ${path}: ${message}`); };
@@ -37,6 +37,7 @@ function generateSettings(a, settingsText) {
 
   if (settings.version !== 1) fail("version", "only version 1 is supported");
 
+  migratePlayerAnimation(settings, animationDefaultsText === undefined ? undefined : JSON.parse(animationDefaultsText));
   const options = generateBuildOptions(a, settings.build);
 
   // Worlds and levels are 1 based in the file and 0 based in game (World1 = 0)
@@ -103,10 +104,13 @@ function generateSettings(a, settingsText) {
   const objects = generateObjects(a, settings);
   const metatiles = generateMetatiles(a, settings);
   const metasprites = generateMetasprites(a, settings, options);
+  const player = generatePlayerFrames(a, settings.player.animation, metasprites, { fail, object, array, int, byte });
   // Each block has its own assembler object, so the caller passes its own
   globalThis.settingsTables = {
     metatiles: a => emitMetatiles(a, metatiles),
     metasprites: (a, defines) => emitMetasprites(a, defines, metasprites),
+    playerFrames: a => emitPlayerFrames(a, player.tables),
+    playerBanks: (a, defines) => emitPlayerBanks(a, defines, player, metasprites),
     objectInit: a => emitJumpTable(a, objects.init),
     objectRun: a => emitJumpTable(a, objects.run),
     objectMovement: a => emitJumpTable(a, objects.movement),
@@ -131,7 +135,6 @@ function generateBuildOptions(a, build) {
     general: {
       smb2j_features: "USE_SMB2J_FEATURES",
       multiple_powerups_on_screen: "MULTIPLE_POWERUPS_ON_SCREEN",
-      back_and_forth_player_animation: "USE_LOOPING_ANIM_CYCLE",
     },
     audio: { bhop_pattern_banking: "BHOP_PATTERN_BANKING" },
     mouse: {
@@ -798,6 +801,161 @@ function emitObjectFrames(a, objects, metasprites) {
   a.byte(attrs);
 }
 
+// PlayerAction uses these IDs for each size, with the big actions first.
+const PLAYER_ACTIONS = ["standing", "walking", "skidding", "jumping", "crouching", "falling", "swimming", "climbing"];
+const ANIMATED_PLAYER_ACTIONS = new Set(["walking", "falling", "swimming", "climbing"]);
+const PLAYER_ANIM_FLAGS = { HAS_HOLD: 1, HAS_THROW: 2, BOUNCE: 4 };
+
+function migratePlayerAnimation(settings, defaults) {
+  const general = settings.build?.general;
+  const backAndForth = general?.back_and_forth_player_animation;
+  if (backAndForth !== undefined && typeof backAndForth !== "boolean") {
+    throw new Error("project_settings.json build.general.back_and_forth_player_animation: expected true or false");
+  }
+  const needsDefaults = settings.player?.animation === undefined && defaults !== undefined;
+  if (needsDefaults && settings.player) settings.player.animation = JSON.parse(JSON.stringify(defaults));
+  if (backAndForth) {
+    for (const size of ["big", "small"]) {
+      for (const name of ["walking", "swimming", "climbing"]) {
+        const action = settings.player?.animation?.[size]?.[name];
+        if (action && typeof action === "object" && !Array.isArray(action) && (needsDefaults || action.mode === undefined)) {
+          action.mode = "bounce";
+        }
+      }
+    }
+  }
+  if (general && backAndForth !== undefined) delete general.back_and_forth_player_animation;
+}
+
+function generatePlayerFrames(a, animation, metasprites, { fail, object, array, int, byte }) {
+  const path = "player.animation";
+  object(animation, path);
+  const timingPath = path + ".timing";
+  const timing = object(animation.timing, timingPath);
+  for (const key of ["run_min_speed", "fast_min_speed"]) {
+    a.assign(`PLAYER_ANIM_${key.toUpperCase()}`, byte(timing[key], `${timingPath}.${key}`));
+  }
+  for (const key of ["run", "fast", "walk", "climb_up", "climb_down"]) {
+    a.assign(`PLAYER_ANIM_${key.toUpperCase()}`, int(timing[key], `${timingPath}.${key}`, 1, 255));
+  }
+  for (const [key, constant] of [["swim_kick_bit", "SWIM_KICK_BIT"], ["size_change_step", "SIZE_CHANGE_MASK"]]) {
+    const value = int(timing[key], `${timingPath}.${key}`, 1, 128);
+    if (value & (value - 1)) fail(`${timingPath}.${key}`, "expected a power of two");
+    a.assign(`PLAYER_ANIM_${constant}`, key === "size_change_step" ? value - 1 : value);
+  }
+
+  a.assign("PLAYER_ACTION_COUNT", PLAYER_ACTIONS.length);
+  PLAYER_ACTIONS.forEach((name, index) => a.assign(`PLAYER_ACTION_${name.toUpperCase()}`, index));
+  for (const [name, bit] of Object.entries(PLAYER_ANIM_FLAGS)) a.assign(`PLAYER_ANIM_${name}`, bit);
+
+  const references = new Map();
+  const frameId = (name, framePath) => {
+    const id = metasprites.ids.get(name);
+    if (id === undefined) fail(framePath, `${JSON.stringify(name)} is not a metasprite`);
+    if (!metasprites.slots[id].playerVram) fail(framePath, `${name} must have sprites using vram 0`);
+    if (!references.has(id)) references.set(id, framePath);
+    return id;
+  };
+  const sequence = (values, framePath, maxLength) => {
+    if (!Array.isArray(values) || values.length < 1 || values.length > maxLength) {
+      fail(framePath, `expected 1-${maxLength} entries`);
+    }
+    return values;
+  };
+  const ids = (names, framePath) => names.map((name, index) => frameId(name, `${framePath}[${index}]`));
+
+  const frames = [], starts = [], lengths = [], flags = [], throwStill = [];
+  for (const size of ["big", "small"]) {
+    const sizePath = `${path}.${size}`;
+    const actions = object(animation[size], sizePath);
+    for (const name of PLAYER_ACTIONS) {
+      const action = actions[name];
+      const actionPath = `${sizePath}.${name}`;
+      starts.push(frames.length);
+      if (name === "falling" && action === null) {
+        lengths.push(0);
+        flags.push(0);
+        continue;
+      }
+      object(action, actionPath);
+      const animated = ANIMATED_PLAYER_ACTIONS.has(name);
+      const base = animated ? sequence(action.frames, actionPath + ".frames", 8) : array(action.frames, actionPath + ".frames", 1);
+      if (action.mode !== undefined && (!animated || !["loop", "bounce"].includes(action.mode))) {
+        fail(actionPath + ".mode", animated ? 'expected "loop" or "bounce"' : "only animated actions have a mode");
+      }
+      const hasHold = action.hold !== undefined;
+      const hasThrow = action.throw !== undefined;
+      const hasThrowHold = action.throw_hold !== undefined;
+      if (hasHold && name !== "swimming") fail(actionPath + ".hold", "only swimming has hold frames");
+      if (hasThrowHold !== (hasHold && hasThrow)) {
+        fail(actionPath + ".throw_hold", "required when both hold and throw are present");
+      }
+      lengths.push(base.length);
+      const { HAS_HOLD, HAS_THROW, BOUNCE } = PLAYER_ANIM_FLAGS;
+      flags.push((hasHold ? HAS_HOLD : 0) | (hasThrow ? HAS_THROW : 0) | (action.mode === "bounce" ? BOUNCE : 0));
+      frames.push(...ids(base, actionPath + ".frames"));
+      for (const part of ["hold", "throw", "throw_hold"]) {
+        if (action[part] === undefined) continue;
+        const partPath = `${actionPath}.${part}`;
+        frames.push(...ids(array(action[part], partPath, base.length), partPath));
+      }
+    }
+    const stillPath = sizePath + ".throw_still";
+    throwStill.push(...ids(array(actions.throw_still, stillPath, 2), stillPath));
+  }
+  if (frames.length > 256) fail(path, "more than 256 action frames in total");
+
+  const tables = {
+    PlayerFrames: frames,
+    PlayerAnimStart: starts,
+    PlayerAnimLength: lengths,
+    PlayerAnimFlags: flags,
+    PlayerThrowStill: throwStill,
+  };
+  for (const [key, label] of [["grow", "PlayerGrow"], ["shrink", "PlayerShrink"]]) {
+    const changePath = `${path}.${key}`;
+    const change = object(animation[key], changePath);
+    const framePath = changePath + ".frames";
+    const patternPath = changePath + ".pattern";
+    const changeFrames = ids(sequence(change.frames, framePath, 8), framePath);
+    const pattern = sequence(change.pattern, patternPath, 255).map((index, i) =>
+      int(index, `${patternPath}[${i}]`, 0, changeFrames.length - 1));
+    a.assign(`PLAYER_${key.toUpperCase()}_LENGTH`, pattern.length);
+    tables[label + "Frames"] = changeFrames;
+    tables[label + "Pattern"] = pattern;
+  }
+  a.assign("PLAYER_DEATH_FRAME", frameId(animation.small.death, path + ".small.death"));
+  const livesFrame = frameId(animation.lives_screen, path + ".lives_screen");
+  a.assign("PLAYER_LIVES_FRAME", livesFrame);
+
+  const first = Math.min(...references.keys());
+  a.assign("PLAYER_BANK_FIRST", first);
+  return { tables, references, first, livesFrame };
+}
+
+function emitPlayerFrames(a, tables) {
+  for (const [label, values] of Object.entries(tables)) {
+    a.label(label);
+    a.byte(values);
+  }
+}
+
+function emitPlayerBanks(a, defines, { references, first, livesFrame }, metasprites) {
+  const pages = new Set(["CHR_BIGMARIO", "CHR_MARIOACTION", "CHR_SMALLMARIO", "CHR_SMALLFIRE"].map(name => defines[name]));
+  const banks = Array(Math.max(...references.keys()) - first + 1).fill(0xff);
+  for (const [id, path] of references) {
+    const slot = metasprites.slots[id];
+    const bank = typeof slot.bank === "string" ? defines[slot.bank] : slot.bank;
+    if (bank === undefined || !pages.has(bank)) {
+      throw new Error(`project_settings.json ${path}: ${slot.name} must use a player CHR page`);
+    }
+    banks[id - first] = bank;
+  }
+  a.assign("PLAYER_LIVES_BANK", banks[livesFrame - first]);
+  a.label("PlayerBankTableReal");
+  a.byte(banks);
+}
+
 // Returns the metatile tables
 function generateMetatiles(a, settings) {
   // Emit the assembly constants from the same bits used to encode attributes.
@@ -995,11 +1153,11 @@ function generateMetasprites(a, settings, options) {
       });
     };
 
-    const slot = { name, left: null, right: null, bank: 0xff };
+    const slot = { name, left: null, right: null, bank: 0xff, playerVram: false };
     if (kinds[0] === "duplicate") {
       const original = byName.get(entry.duplicate);
       if (!original) fail(`duplicate ${JSON.stringify(entry.duplicate)} is not an earlier metasprite`);
-      Object.assign(slot, { left: original.left, right: original.right, bank: original.bank });
+      Object.assign(slot, { left: original.left, right: original.right, bank: original.bank, playerVram: original.playerVram });
     } else if (kinds.length) {
       const palette = intOf("palette");
       if (palette < 0 || palette > 3) fail("palette must be 0-3");
@@ -1019,6 +1177,7 @@ function generateMetasprites(a, settings, options) {
         const t = tileOf(s, s.vram === undefined ? vram : vramOf(s.vram));
         return { ...t, attr: palette | t.attr, x: s.x, y: s.y };
       });
+      slot.playerVram = sprites.every(s => s.vram === 0);
       // Offsets apply after mirroring, so both directions are shifted the same way
       const place = list => list.map(s => ({ ...s, y: (s.y + yOffset) & 0xff, x: (s.x + xOffset) & 0xff }));
       slot.right = `MetaspriteData_${name}_RIGHT`;

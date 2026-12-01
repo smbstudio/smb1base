@@ -446,168 +446,162 @@ SetPESub: lda #$07                    ;set to run player entrance subroutine
 
 
 ;-------------------------------------------------------------------------------------
-;$00 - used to store player's vertical offscreen bits
+.jsbegin
+settingsTables.playerFrames(a);
+.jsend
+
 .proc PlayerGfxHandler
   lda InjuryTimer             ;if player's injured invincibility timer
-  beq CntPl                   ;not set, skip checkpoint and continue code
+  beq CheckAction             ;not set, skip checkpoint and continue code
   lda FrameCounter
   lsr                         ;otherwise check frame counter and branch
-  bcs ClearMarioSprite        ;to leave on every other frame (when d0 is set)
-CntPl:
-  lda GameEngineSubroutine    ;if executing specific game engine routine,
-  cmp #$0b                    ;branch ahead to some other part
-  beq PlayerKilled
-  lda PlayerChangeSizeFlag    ;if grow/shrink flag set
-  bne DoChangeSize            ;then branch to some other code
-  
-  jsr FindPlayerAction        ;otherwise jump and return
-
-  lda SwimmingFlag
-  beq Exit
-    ; if the player is standing on the ground, don't animate the leg kicking.
-    lda Player_State
-    beq Exit
-      ; if the player is swimming, every 8 frames switch metasprite to use the kick animation
-      lda FrameCounter
-      and #%00000100              ;check frame counter for d2 set (8 frames every
-      bne Exit                    ;eighth frame), and branch if set to leave
-        ; a bit hacky here, but we have two types of offsets. If its one of the glitchy frames, bump the metasprite by one, else
-        ; add our animation extent offset
-        lda ObjectMetasprite
-        cmp #METASPRITE_FIRE_MARIO_SWIMMING_STILL_1
-        beq GlitchySprite
-        cmp #METASPRITE_SMALL_FIRE_SWIMMING_STILL_1
-        beq GlitchySprite
-          clc
-          adc #SWIMMING_ANIMATION_FRAME_COUNT
-          sta ObjectMetasprite
-          bne Exit
-    GlitchySprite:
-      ; Go to the next frame of the glitch animation
-      inc ObjectMetasprite
-Exit:
-  rts                         ;then leave
-
-ClearMarioSprite:
+  bcc CheckAction             ;continue on even frames, hide the player when d0 is set
   lda #0
   sta ObjectMetasprite
   rts
-.endproc
 
-FindPlayerAction:
-  jsr ProcessPlayerAction       ;find proper offset to graphics table by player's actions
-  jmp PlayerGfxProcessing       ;draw player, then process for fireball throwing
+CheckAction:
+  lda GameEngineSubroutine
+  cmp #$0b
+  beq Killed                  ;if executing the player death routine, use the death pose
+  lda PlayerChangeSizeFlag    ;if grow/shrink flag set
+  bne ChangeSize
 
-DoChangeSize:
-  jsr HandleChangeSize          ;find proper offset to graphics table for grow/shrink
-  jmp PlayerGfxProcessing       ;draw player, then process for fireball throwing
+  jsr ProcessPlayerAction   ; Y = size/action row, A = frame to draw this tick
+  sta R0
+  lda PlayerAnimFlags,y
+  and #PLAYER_ANIM_HAS_HOLD
+  beq CheckThrow
+  ; While swimming, alternate between the kick and hold frames on the configured frame-counter bit.
+  lda FrameCounter
+  and #PLAYER_ANIM_SWIM_KICK_BIT
+  bne CheckThrow
+  lda PlayerAnimLength,y   ; hold follows the base frames
+  clc
+  adc R0
+  sta R0
 
-PlayerKilled:
-  ; ldy #$0e                      ;load offset for player killed
-  ; lda PlayerGfxTblOffsets,y     ;get offset to graphics table
-  lda #METASPRITE_SMALL_MARIO_DEATH
+CheckThrow:
+  lda FireballThrowingTimer     ;skip the call on the common no-throw frame
+  beq GetFrame
+  jsr CheckFireballThrow
+  bcc GetFrame
+  lda PlayerAnimFlags,y
+  and #PLAYER_ANIM_HAS_THROW
+  beq GetFrame
+  lda Player_X_Speed
+  ora Left_Right_Buttons        ;check for horizontal speed or left/right button press
+  beq ThrowStill
 
-PlayerGfxProcessing:
+  ; Change the Mario sprite to the fire version.
+  lda PlayerAnimFlags,y
+  and #PLAYER_ANIM_HAS_HOLD
+  beq ThrowOffset
+  lda PlayerAnimLength,y   ; throw follows both base variants
+  clc
+  adc R0
+  sta R0
+ThrowOffset:
+  lda PlayerAnimLength,y
+  clc
+  adc R0
+  sta R0
+
+GetFrame:
+  lda PlayerAnimStart,y
+  clc
+  adc R0
+  tax
+  lda PlayerFrames,x
+  jmp DrawFrame
+
+ThrowStill:
+  ; Use the glitchy version of the sprite.
+  lda PlayerSize
+  asl
+  tax
+  lda SwimmingFlag
+  beq GetThrowStill
+  ; if the player is standing on the ground, don't animate the leg kicking.
+  lda Player_State
+  beq GetThrowStill
+  lda FrameCounter
+  and #PLAYER_ANIM_SWIM_KICK_BIT
+  bne GetThrowStill
+  ; Go to the next frame of the glitch animation.
+  inx
+GetThrowStill:
+  lda PlayerThrowStill,x
+  jmp DrawFrame
+
+Killed:
+  lda #PLAYER_DEATH_FRAME
+  jmp DrawSpecialFrame
+ChangeSize:
+  jsr HandleChangeSize
+DrawSpecialFrame:
   sta ObjectMetasprite
+  jsr CheckFireballThrow
+  jmp SaveScrollPosition
 
-  lda FireballThrowingTimer
-  beq PlayerOffscreenChk        ;if fireball throw timer not set, skip to the end
-    ldy #$00                      ;set value to initialize by default
-    lda PlayerAnimTimer           ;get animation frame timer
-    cmp FireballThrowingTimer     ;compare to fireball throw timer
-    sty FireballThrowingTimer     ;initialize fireball throw timer
-    bcs PlayerOffscreenChk        ;if animation frame timer => fireball throw timer skip to end
-      sta FireballThrowingTimer     ;otherwise store animation timer into fireball throw timer
-
-      ; Change the Mario sprite to the fire version
-      lda ObjectMetasprite
-      clc
-      adc #FIRE_MARIO_OFFSET
-      sta ObjectMetasprite
-      
-      lda Player_X_Speed
-      ora Left_Right_Buttons        ;check for horizontal speed or left/right button press
-      bne SUpdR                     ;if no speed or button press, branch using set value in Y
-        ; Use the glitchy version of the sprite
-        lda PlayerSize
-        bne SmallFireMario
-          lda #METASPRITE_FIRE_MARIO_SWIMMING_STILL_1
-          bne SetFrame
-        SmallFireMario:
-          lda #METASPRITE_SMALL_FIRE_SWIMMING_STILL_1
-      SetFrame:
-        sta ObjectMetasprite
-SUpdR:
-
-PlayerOffscreenChk:
-
+DrawFrame:
+  sta ObjectMetasprite
+SaveScrollPosition:
   lda Player_Rel_XPos
   sta Player_Pos_ForScroll
-  rts                           ;then we are done!
+  rts
+.endproc
 
-PlayerGfxTblOffsets:
-  ; .byte $20, $28, $c8, $18, $00, $40, $50, $58
-  .byte METASPRITE_BIG_MARIO_JUMPING
-  .byte METASPRITE_BIG_MARIO_SWIMMING_1_KICK
-  .byte METASPRITE_BIG_MARIO_STANDING
-  .byte METASPRITE_BIG_MARIO_SKIDDING
-  .byte METASPRITE_BIG_MARIO_WALKING_1
-  .byte METASPRITE_BIG_MARIO_CLIMBING_1
-  .byte METASPRITE_BIG_MARIO_CROUCHING
-  .byte METASPRITE_FIRE_MARIO_STANDING
-  ; .byte $80, $88, $b8, $78, $60, $a0, $b0, $b8
-  .byte METASPRITE_SMALL_MARIO_JUMPING
-  .byte METASPRITE_SMALL_MARIO_SWIMMING_1_KICK
-  .byte METASPRITE_SMALL_MARIO_STANDING
-  .byte METASPRITE_SMALL_MARIO_SKIDDING
-  .byte METASPRITE_SMALL_MARIO_WALKING_1
-  .byte METASPRITE_SMALL_MARIO_CLIMBING_1
-  .byte METASPRITE_SMALL_MARIO_DEATH
-GrowAnimation = * - PlayerGfxTblOffsets
-  .byte METASPRITE_SMALL_MARIO_GROW_STANDING
+; Carry is set while the throw pose should display. Preserve Y for the action row.
+CheckFireballThrow:
+  lda FireballThrowingTimer
+  beq NoThrow                   ;if fireball throw timer not set, skip to the end
+  ldx #0                        ;set value to initialize by default
+  lda PlayerAnimTimer           ;get animation frame timer
+  cmp FireballThrowingTimer     ;compare to fireball throw timer
+  stx FireballThrowingTimer     ;initialize fireball throw timer
+  bcs NoThrow                   ;if animation frame timer >= fireball throw timer, skip to the end
+  sta FireballThrowingTimer     ;otherwise store animation timer into fireball throw timer
+  sec
+  rts
+NoThrow:
+  clc
+  rts
 
 HandleChangeSize:
+  ldx PlayerSize               ;get player's size
   ldy PlayerAnimCtrl           ;get animation frame control
+  tya
+  cmp PlayerSizeChangeLength,x
+  bcc :+
+  ldy #0                       ;the previous action's frame can be past the end of a short pattern
+:
   lda FrameCounter
-  and #%00000011               ;get frame counter and execute this code every
-  bne GorSLog                  ;fourth frame, otherwise branch ahead
-    iny                          ;increment frame control
-    cpy #$0a                     ;check for preset upper extent
-    bcc CSzNext                  ;if not there yet, skip ahead to use
-      ldy #$00                     ;otherwise initialize both grow/shrink flag
-      sty PlayerChangeSizeFlag     ;and animation frame control
-CSzNext:
-    sty PlayerAnimCtrl           ;store proper frame control
-GorSLog:
-  lda PlayerSize               ;get player's size
-  bne ShrinkPlayer             ;if player small, skip ahead to next part
-    lda ChangeSizeOffsetAdder,y  ;get offset adder based on frame control as offset
-    ldy #GrowAnimation           ;load offset for player growing
+  and #PLAYER_ANIM_SIZE_CHANGE_MASK  ;advance only on the configured frame interval
+  bne GetSizeFrame             ;otherwise branch ahead
+  iny                          ;increment frame control
+  tya
+  cmp PlayerSizeChangeLength,x ;check for upper extent of the pattern
+  bcc StoreSizeStep            ;if not there yet, skip ahead to use
+  ldy #0                       ;otherwise initialize both grow/shrink flag
+  sty PlayerChangeSizeFlag     ;and animation frame control
+StoreSizeStep:
+  sty PlayerAnimCtrl           ;store proper frame control
+GetSizeFrame:
+  cpx #0
+  bne ShrinkFrame              ;if player small, skip ahead to next part
+  ldx PlayerGrowPattern,y
+  lda PlayerGrowFrames,x
+  rts
 
-GetOffsetFromAnimCtrl:
-    ; asl                        ;multiply animation frame control
-    ; asl                        ;by eight to get proper amount
-    ; asl                        ;to add to our offset
-    clc
-    adc PlayerGfxTblOffsets,y  ;add to offset to graphics table
-    rts                        ;and return with result in A
-ChangeSizeOffsetAdder:
-  .byte $00, $01, $00, $01, $00, $01, $02, $00, $01, $02
-  .byte $02, $00, $02, $00, $02, $00, $02, $00, $02, $00
+ShrinkFrame:
+  ; The vanilla shrink pattern uses two of the swimming frames.
+  ldx PlayerShrinkPattern,y
+  lda PlayerShrinkFrames,x
+  rts
 
-ShrinkPlayer:
-  tya                          ;add ten bytes to frame control as offset
-  clc
-  adc #$0a                     ;this thing apparently uses two of the swimming frames
-  tax                          ;to draw the player shrinking
-  ldy #$09                     ;load offset for small player swimming
-  lda ChangeSizeOffsetAdder,x  ;get what would normally be offset adder
-  bne ShrPlF                   ;and branch to use offset if nonzero
-    ldy #$01                     ;otherwise load offset for big player swimming
-ShrPlF:
-  lda PlayerGfxTblOffsets,y    ;get offset to graphics table based on offset loaded
-  rts                          ;and leave
-
+PlayerSizeChangeLength:
+  .byte PLAYER_GROW_LENGTH, PLAYER_SHRINK_LENGTH
 
 ;-------------------------------------------------------------------------------------
 
@@ -980,11 +974,11 @@ PlayerPhysicsSub:
            iny
 ProcClimb: ldx Climb_Y_MForceData,y  ;load value here
            stx Player_Y_MoveForce    ;store as vertical movement force
-           lda #$08                  ;load default animation timing
-           ldx Climb_Y_SpeedData,y   ;load some other value here
+           lda #PLAYER_ANIM_CLIMB_DOWN
+           ldx Climb_Y_SpeedData,y    ;load climbing speed
            stx Player_Y_Speed        ;store as vertical speed
-           bmi SetCAnim              ;if climbing down, use default animation timing value
-           lsr                       ;otherwise divide timer setting by 2
+           bpl SetCAnim               ;if climbing down or idle, keep that timing
+           lda #PLAYER_ANIM_CLIMB_UP
 SetCAnim:  sta PlayerAnimTimerSet    ;store animation timer setting and leave
            rts
 
@@ -1117,15 +1111,15 @@ ExitPhy:   rts
 ;-------------------------------------------------------------------------------------
 
 PlayerAnimTmrData:
-      .byte $02, $04, $07
+      .byte PLAYER_ANIM_RUN, PLAYER_ANIM_FAST, PLAYER_ANIM_WALK
 
 GetPlayerAnimSpeed:
             ldy #$00                   ;initialize offset in Y
             lda Player_XSpeedAbsolute  ;check player's walking/running speed
-            cmp #$1c                   ;against preset amount
+            cmp #PLAYER_ANIM_RUN_MIN_SPEED  ;against preset amount
             bcs SetRunSpd              ;if greater than a certain amount, branch ahead
             iny                        ;otherwise increment Y
-            cmp #$0e                   ;compare against lower amount
+            cmp #PLAYER_ANIM_FAST_MIN_SPEED ;compare against lower amount
             bcs ChkSkid                ;if greater than this but not greater than first, skip increment
             iny                        ;otherwise increment Y again
 ChkSkid:    lda SavedJoypadBits        ;get controller bits
@@ -1296,20 +1290,22 @@ ProcessPlayerAction:
   bne ProcOnGroundActs  ;if not jumping, branch here
   lda SwimmingFlag
   bne ActionSwimming    ;if swimming flag set, branch elsewhere
-  ldy #$06              ;load offset for crouching
+
+  ldy #PLAYER_ACTION_CROUCHING
   lda CrouchingFlag     ;get crouching flag
-  bne NonAnimatedActs   ;if set, branch to get offset for graphics table
-  ldy #$00              ;otherwise load offset for jumping
-  jmp NonAnimatedActs   ;go to get offset to graphics table
+  bne NonAnimatedActs   ;if set, use the crouching action
+  ldy #PLAYER_ACTION_JUMPING
+  jmp NonAnimatedActs
 
 ProcOnGroundActs:
-  ldy #$06                   ;load offset for crouching
+  ldy #PLAYER_ACTION_CROUCHING
   lda CrouchingFlag          ;get crouching flag
-  bne NonAnimatedActs        ;if set, branch to get offset for graphics table
-  ldy #$02                   ;load offset for standing
+  bne NonAnimatedActs        ;if set, use the crouching action
+  ldy #PLAYER_ACTION_STANDING
   lda Player_X_Speed         ;check player's horizontal speed
   ora Left_Right_Buttons     ;and left/right controller bits
-  beq NonAnimatedActs        ;if no speed or buttons pressed, use standing offset
+  beq NonAnimatedActs        ;if no speed or buttons pressed, use the standing action
+
   lda Player_XSpeedAbsolute  ;load walking/running speed
   cmp #$09
   bcc ActionWalkRun          ;if less than a certain amount, branch, too slow to skid
@@ -1317,119 +1313,127 @@ ProcOnGroundActs:
   and PlayerFacingDir        ;and facing direction are the same
   bne ActionWalkRun          ;if moving direction = facing direction, branch, don't skid
 .if ::USE_SMB2J_FEATURES
-    lda GameEngineSubroutine
-    cmp #$09                   ;if running the change size, fire flower, injure
-    bcs NoSkidS                ;or death game engine subroutines, skip this
-      ; Ported from SMB2j
-      lda #Sfx_Skid            ;otherwise play skid sound
-      sta NoiseSoundQueue
+  lda GameEngineSubroutine
+  cmp #$09                   ;if running the change size, fire flower, injure
+  bcs NoSkidS                ;or death game engine subroutines, skip this
+  ; Ported from SMB2j
+  lda #Sfx_Skid              ;otherwise play skid sound
+  sta NoiseSoundQueue
 NoSkidS:
 .endif
-    iny                        ;otherwise increment to skid offset ($03)
+  ldy #PLAYER_ACTION_SKIDDING
 
 NonAnimatedActs:
-  jsr GetGfxOffsetAdder      ;do a sub here to get offset adder for graphics table
-  lda #$00
-  sta PlayerAnimCtrl         ;initialize animation frame control
-.if USE_LOOPING_ANIM_CYCLE
+  jsr SelectPlayerAnim
+ResetPlayerAnim:
   lda #1
   sta PlayerAnimDirection
-.endif
-  lda PlayerGfxTblOffsets,y  ;load offset to graphics table using size as offset
+  lda #0
+  sta PlayerAnimCtrl         ;initialize animation frame control
   rts
 
 ActionFalling:
-  ldy #$04                  ;load offset for walking/running
-  jsr GetGfxOffsetAdder     ;get offset to graphics table
-  jmp GetCurrentAnimOffset  ;execute instructions for falling state
+  ldy #PLAYER_ACTION_FALLING
+  jsr SelectPlayerAnim
+  lda PlayerAnimLength,y
+  bne AnimationControl
+  ldy #PLAYER_ACTION_WALKING    ; without falling frames, freeze the current walking frame
+  jsr SelectPlayerAnim
+  jmp CurrentPlayerAnimFrame
 
 ActionWalkRun:
-  ldy #$04               ;load offset for walking/running
-  jsr GetGfxOffsetAdder  ;get offset to graphics table
-  jmp FourFrameExtent    ;execute instructions for normal state
+  ldy #PLAYER_ACTION_WALKING
+  jsr SelectPlayerAnim
+  jmp AnimationControl
 
 ActionClimbing:
-  ldy #$05               ;load offset for climbing
+  ldy #PLAYER_ACTION_CLIMBING
+  jsr SelectPlayerAnim
   lda Player_Y_Speed     ;check player's vertical speed
-  beq NonAnimatedActs    ;if no speed, branch, use offset as-is
-  jsr GetGfxOffsetAdder  ;otherwise get offset for graphics table
-  jmp ThreeFrameExtent   ;then skip ahead to more code
+  beq ResetPlayerAnim    ;if no speed, use the first climbing frame
+  bne AnimationControl
 
 ActionSwimming:
-  ldy #$01               ;load offset for swimming
-  jsr GetGfxOffsetAdder
+  ldy #PLAYER_ACTION_SWIMMING
+  jsr SelectPlayerAnim
   lda JumpSwimTimer      ;check jump/swim timer
-  ora PlayerAnimCtrl     ;and animation frame control
-  bne FourFrameExtent    ;if any one of these set, branch ahead
+  ora PlayerAnimCtrl     ;or the current animation frame control
+  bne AnimationControl   ;if any one of these set, branch ahead
   lda A_B_Buttons
   asl                    ;check for A button pressed
-  bcs FourFrameExtent    ;branch to same place if A button pressed
+  bcs AnimationControl   ;branch to same place if A button pressed
 
-GetCurrentAnimOffset:
+CurrentPlayerAnimFrame:
   lda PlayerAnimCtrl         ;get animation frame control
-  jmp GetOffsetFromAnimCtrl  ;jump to get proper offset to graphics table
-
-FourFrameExtent:
-  lda #$03              ;load upper extent for frame control
-  jmp AnimationControl  ;jump to get offset and animate player object
-
-ThreeFrameExtent:
-  lda #$02              ;load upper extent for frame control for climbing
-
-AnimationControl:
-  sta R0                    ;store upper extent here
-  jsr GetCurrentAnimOffset  ;get proper offset to graphics table
-  pha                       ;save offset to stack
-    lda PlayerAnimTimer       ;load animation frame timer
-    bne ExAnimC               ;branch if not expired
-      lda PlayerAnimTimerSet    ;get animation frame timer amount
-      sta PlayerAnimTimer       ;and set timer accordingly
-.if USE_LOOPING_ANIM_CYCLE
-      lda PlayerAnimDirection
-      bmi @NegativeAnimCycle
-        lda PlayerAnimCtrl
-        clc                       ;add one to animation frame control
-        adc PlayerAnimDirection
-        cmp R0                    ;compare to upper extent
-        bcc SetAnimC              ;if frame control + 1 < upper extent, use as next
-          lda #$ff
-          sta PlayerAnimDirection
-          lda R0                  ;otherwise initialize frame control
-          sec
-          sbc #2
-          jmp SetAnimC
-@NegativeAnimCycle:
-        lda PlayerAnimCtrl
-        clc                       ;add one to animation frame control
-        adc PlayerAnimDirection
-        bpl SetAnimC              ;if frame control + 1 < upper extent, use as next
-          lda #1
-          sta PlayerAnimDirection
-          ; lda #$00                  ;otherwise initialize frame control
-          ; jmp SetAnimC
-.else
-      lda PlayerAnimCtrl
-      clc                       ;add one to animation frame control
-      adc #$01
-      cmp R0                    ;compare to upper extent
-      bcc SetAnimC              ;if frame control + 1 < upper extent, use as next
-        lda #$00                  ;otherwise initialize frame control
-.endif
-SetAnimC:
-    sta PlayerAnimCtrl        ;store as new animation frame control
-ExAnimC:
-  pla                       ;get offset to graphics table from stack and leave
+  cmp PlayerAnimLength,y
+  bcc :+
+  lda #0                     ; the previous action may have had more frames
+:
   rts
 
-GetGfxOffsetAdder:
-  lda PlayerSize  ;get player's size
-  beq SzOfs       ;if player big, use current offset as-is
-  tya             ;for big player
-  clc             ;otherwise add eight bytes to offset
-  adc #$08        ;for small player
+AnimationControl:
+  jsr CurrentPlayerAnimFrame
+  sta PlayerAnimCtrl
+  pha                       ;save the current frame to draw this tick
+  lda PlayerAnimTimer       ;load animation frame timer
+  bne ReturnAnimFrame       ;branch if not expired
+  lda PlayerAnimTimerSet    ;get animation frame timer amount
+  sta PlayerAnimTimer       ;and set timer accordingly
+
+  lda PlayerAnimFlags,y
+  and #PLAYER_ANIM_BOUNCE
+  bne BounceAnim
+  lda PlayerAnimCtrl
+  clc                       ;add one to animation frame control
+  adc #1
+  cmp PlayerAnimLength,y     ;compare to upper extent
+  bcc SetAnimFrame           ;if frame control + 1 < upper extent, use as next
+  lda #0                     ;otherwise initialize frame control
+  beq SetAnimFrame
+
+BounceAnim:
+  lda PlayerAnimLength,y    ;a single frame would bounce to frame -1
+  cmp #2
+  bcc ReturnAnimFrame
+  lda PlayerAnimDirection
+  bmi ReverseAnim
+  ldx PlayerAnimCtrl
+  inx
+  txa
+  cmp PlayerAnimLength,y
+  bcc SetAnimFrame
+  lda #$ff
+  sta PlayerAnimDirection
+  txa
+  sec
+  sbc #2
+  jmp SetAnimFrame
+
+ReverseAnim:
+  lda PlayerAnimCtrl
+  beq RestartForwardAnim
+  sec
+  sbc #1
+  jmp SetAnimFrame
+RestartForwardAnim:
+  lda #1
+  sta PlayerAnimDirection
+
+SetAnimFrame:
+  sta PlayerAnimCtrl        ;store as new animation frame control
+ReturnAnimFrame:
+  pla                       ;recover the frame to draw this tick
+  rts
+
+SelectPlayerAnim:
+  ldx PlayerSize             ;get player's size
+  beq :+                    ;if player big, use current action index as-is
+  tya
+  clc                       ;otherwise add one set of actions for small player
+  adc #PLAYER_ACTION_COUNT
   tay
-SzOfs:
-  rts             ;go back
+:
+  rts
 
 ; ChkForPlayerAttrib:
 ;   ldy PlayerOAMOffset         ;get sprite data offset

@@ -1,7 +1,7 @@
 const FILE = "project_settings.json";
 const SCHEMA_FILE = "project_settings.schema.json";
 
-let dir, text, data, schema, loaderSource, landformSource, currentTab, undoHistory;
+let dir, text, data, schema, loaderSource, playerAnimationDefaults, landformSource, currentTab, undoHistory;
 let errors = [];
 const open = new WeakSet();   // expanded cards, by value so it survives reordering
 const filters = {};
@@ -43,7 +43,7 @@ function buildErrors(json) {
   const log = console.log;
   console.log = () => {};
   try {
-    new Function(loaderSource + "\nreturn generateSettings;")()({ assign() {} }, json);
+    new Function(loaderSource + "\nreturn generateSettings;")()({ assign() {} }, json, playerAnimationDefaults);
     const buildSets = new Function(landformSource + "\nreturn landformBuildSets;")();
     buildSets(data.landforms, new Set(data.metatiles.map(m => m.id)));
     return [];
@@ -955,6 +955,7 @@ async function load() {
     const loaded = await read(FILE);
     schema = JSON.parse(await read(SCHEMA_FILE));
     loaderSource = await read("src/project_settings.js");
+    playerAnimationDefaults = await read("src/player_animation_defaults.json");
     landformSource = await read("src/gen/landform.js");
     const missing = [];
     const files = {};
@@ -970,6 +971,8 @@ async function load() {
     loadGraphics(await read("src/gen/chr_tools.js"), await read("src/gen/ldtk_gen.js"), files);
     $("missing").textContent = missing.length ? `Run js65 build to get previews (missing ${missing.join(", ")})` : "";
     data = JSON.parse(loaded);
+    const migrate = new Function(loaderSource + "\nreturn migratePlayerAnimation;")();
+    migrate(data, JSON.parse(playerAnimationDefaults));
     text = loaded;
     undoHistory = createHistory(data);
   } catch (e) {
