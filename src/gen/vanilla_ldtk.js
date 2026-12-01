@@ -12,6 +12,77 @@ const VLDTK_START_X = 40;
 // Gap between levels in a world's Free layout
 const VLDTK_GAP = 2 * LDTK_GRID;
 
+// Move decoded tiles to the auto layers when the IntGrid can reproduce them exactly.
+function vanillaLdtkLandforms(project, ctx) {
+  for (const [tileName, autoName] of [["Foreground", LDTK_LANDFORM_LAYER], ["Background", LDTK_BACKGROUND_AUTO_LAYER]]) {
+    const def = project.defs.layers.find(l => l.identifier === autoName);
+    const rulesByValue = new Map();
+    const valuesByTile = new Map();
+    for (const set of ctx.landforms.filter(set => set.layer === autoName)) {
+      const value = set.id + 1;
+      rulesByValue.set(value, def.autoRuleGroups.find(g => g.uid === ldtkGroupUid(set.id)).rules);
+      for (const tile of new Set(set.tiles)) {
+        if (!valuesByTile.has(tile)) valuesByTile.set(tile, []);
+        valuesByTile.get(tile).push(value);
+      }
+    }
+    for (const world of project.worlds) for (const level of world.levels) {
+      const tiles = level.layerInstances.find(l => l.__identifier === tileName);
+      const auto = level.layerInstances.find(l => l.__identifier === autoName);
+      vanillaLdtkPaintLandforms(tiles, auto, valuesByTile, rulesByValue);
+    }
+  }
+}
+
+function vanillaLdtkPaintLandforms(tiles, auto, valuesByTile, rulesByValue) {
+  const { __cWid: width, __cHei: height, intGridCsv: grid } = auto;
+  const tileByCell = new Map(tiles.gridTiles.map(tile => [tile.d[0], tile]));
+  for (let cell = 0; cell < grid.length; cell++) {
+    const choices = valuesByTile.get(tileByCell.get(cell)?.t);
+    if (!choices) continue;
+    // Both pipe sets share shaft tiles. Follow the cap's value down each column.
+    const above = grid[cell - width];
+    grid[cell] = choices.includes(above) ? above : choices[0];
+  }
+
+  const ruleForCell = cell => {
+    const x = cell % width, y = Math.floor(cell / width);
+    return rulesByValue.get(grid[cell]).find(rule => {
+      const radius = rule.size >> 1;
+      return rule.pattern.every((expected, i) => {
+        if (!expected) return true;
+        const nx = x + i % rule.size - radius, ny = y + Math.floor(i / rule.size) - radius;
+        const actual = nx < 0 || nx >= width || ny < 0 || ny >= height
+          ? rule.outOfBoundsValue : grid[ny * width + nx];
+        return expected > 0 ? actual === expected : actual !== -expected;
+      });
+    });
+  };
+
+  // Removing one mismatch may expose a new edge on a neighbor. Recheck until every
+  // painted cell agrees with the decoded tiles, then export the matching rule's tile.
+  let mismatches;
+  do {
+    mismatches = [];
+    for (const [cell, tile] of tileByCell) {
+      if (grid[cell] && ruleForCell(cell)?.tileRectsIds[0][0] !== tile.t) mismatches.push(cell);
+    }
+    for (const cell of mismatches) grid[cell] = 0;
+  } while (mismatches.length);
+
+  tiles.gridTiles = tiles.gridTiles.filter(tile => {
+    const cell = tile.d[0];
+    if (!grid[cell]) return true;
+    auto.autoLayerTiles.push({ ...tile, d: [ruleForCell(cell).uid, cell] });
+    return false;
+  });
+  if (auto.autoLayerTiles.length) {
+    auto.__tilesetDefUid = tiles.__tilesetDefUid;
+    auto.__tilesetRelPath = tiles.__tilesetRelPath;
+    auto.overrideTilesetUid = tiles.overrideTilesetUid;
+  }
+}
+
 // Returns one LDtk world per game world. Each holds that world's levels, and below each level the
 // sub areas (bonus rooms, intro areas, clouds) first reached from it.
 // project: a project with the generated definitions applied; ctx: from ldtkBuildContext
@@ -253,5 +324,5 @@ function vanillaLdtkWorlds(lib, project, ctx) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { vanillaLdtkWorlds };
+  module.exports = { vanillaLdtkWorlds, vanillaLdtkLandforms };
 }
