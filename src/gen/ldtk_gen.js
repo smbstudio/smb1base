@@ -3,6 +3,7 @@
 const LDTK_VERSION = "1.5.3";
 const LDTK_ENUM_NAMES = ["MetatileBehavior", "EnemyId", "AreaType", "ScrollMode", "Music", "WorldBehavior", "EntranceStyle"];
 const LDTK_LANDFORM_LAYER = "Landform";
+const LDTK_BACKGROUND_AUTO_LAYER = "BackgroundAuto";
 const LDTK_ENEMY_LAYER = "Enemies";
 const LDTK_ENEMY_TAG = "enemy";
 const LDTK_GRID = 16;
@@ -134,7 +135,10 @@ function ldtkBuildContext(settingsText) {
     metatiles,
     placeableEnemies,
     objectImages: ldtkLayoutObjects(objectsJson, placeableEnemies),
-    landforms: json.landforms.map((l, i) => ({ id: l.id, name: l.name, tiles: resolved[i] })),
+    landforms: json.landforms.map((l, i) => ({
+      id: l.id, name: l.name, tiles: resolved[i],
+      layer: l.layer === "background" ? LDTK_BACKGROUND_AUTO_LAYER : LDTK_LANDFORM_LAYER,
+    })),
     enemies,
     objectsJson,
     behaviors: [...new Set(metatiles.map(m => m.behavior).filter(Boolean))],
@@ -386,25 +390,30 @@ function ldtkRuleGroup(uid, name, rules) {
 
 // One rule group per landform set. A cell holding the set's IntGrid value (set id + 1) picks its
 // tile from the 8 neighbors using landformSlotLut, so the rules and the LUT can't disagree.
-function ldtkLandformGroups(ctx) {
+function ldtkLandformGroups(sets) {
   const lut = landformSlotLut();
-  return ctx.landforms.map((set, setIndex) => {
+  const slotPatterns = Array.from({ length: LANDFORM_SLOT_COUNT }, (_, slot) =>
+    ldtkMinimizeMasks(lut.flatMap((s, m) => s === slot ? [m] : [])));
+  return sets.map(set => {
     const value = set.id + 1;
+    const groupName = "gen_landform_" + set.name;
+    const [firstTile] = set.tiles;
+    if (set.tiles.every(tile => tile === firstTile)) {
+      return ldtkRuleGroup(ldtkGroupUid(set.id), groupName, [ldtkRule(ldtkRuleUid(set.id, 0), 1, [value], firstTile)]);
+    }
     const rules = [];
-    for (let slot = 0; slot < LANDFORM_SLOT_COUNT; slot++) {
-      const masks = lut.flatMap((s, m) => s === slot ? [m] : []);
-      if (!masks.length) continue;
-      for (const t of ldtkMinimizeMasks(masks)) {
+    for (const [slot, terms] of slotPatterns.entries()) {
+      for (const t of terms) {
         const pattern = new Array(9).fill(0);
         pattern[4] = value;
         for (const [dir, bit] of Object.entries(LANDFORM_DIRS)) {
           if (t.care & bit) pattern[LDTK_DIR_CELL[dir]] = (t.value & bit) ? value : -value;
         }
-        rules.push(ldtkRule(ldtkRuleUid(setIndex, rules.length), 3, pattern, set.tiles[slot]));
+        rules.push(ldtkRule(ldtkRuleUid(set.id, rules.length), 3, pattern, set.tiles[slot]));
       }
     }
     if (rules.length >= 1000) throw new Error("too many rules for landform set " + set.name);
-    return ldtkRuleGroup(ldtkGroupUid(setIndex), "gen_landform_" + set.name, rules);
+    return ldtkRuleGroup(ldtkGroupUid(set.id), groupName, rules);
   });
 }
 
@@ -420,15 +429,20 @@ function ldtkApplyGenerated(project, ctx) {
   defs.entities = [...ctx.placeableEnemies.map(e => ldtkEnemyDef(ctx, e)), ...defs.entities.filter(e => !ldtkIsGen(e))];
   ldtkEnsureEnemyLayer(project);
 
-  const layer = defs.layers.find(l => l.identifier === LDTK_LANDFORM_LAYER);
-  if (!layer) throw new Error(`The .ldtk has no "${LDTK_LANDFORM_LAYER}" layer to put the landform rules on`);
   for (const l of defs.layers) l.autoRuleGroups = l.autoRuleGroups.filter(g => !ldtkIsGen(g));
-  layer.autoRuleGroups = [...ldtkLandformGroups(ctx), ...layer.autoRuleGroups];
-  layer.intGridValues = [
-    ...ctx.landforms.map(l => ({
-      value: l.id + 1, identifier: "gen_" + l.name, color: ldtkLandformColor(l.id), tile: null, groupUid: 0 })),
-    ...layer.intGridValues.filter(v => !String(v.identifier).startsWith("gen_")),
-  ];
+  const groups = ldtkLandformGroups(ctx.landforms);
+  for (const name of [LDTK_LANDFORM_LAYER, LDTK_BACKGROUND_AUTO_LAYER]) {
+    const sets = ctx.landforms.filter(set => set.layer === name);
+    const layer = defs.layers.find(l => l.identifier === name);
+    if (!layer && sets.length) throw new Error(`The .ldtk has no "${name}" layer to put the landform rules on`);
+    if (!layer) continue;
+    layer.autoRuleGroups = [...sets.map(set => groups[set.id]), ...layer.autoRuleGroups];
+    layer.intGridValues = [
+      ...sets.map(set => ({
+        value: set.id + 1, identifier: "gen_" + set.name, color: ldtkLandformColor(set.id), tile: null, groupUid: 0 })),
+      ...layer.intGridValues.filter(v => !String(v.identifier).startsWith("gen_")),
+    ];
+  }
   return project;
 }
 
@@ -444,7 +458,7 @@ function ldtkSerialize(project) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    LDTK_VERSION, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
+    LDTK_VERSION, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_BACKGROUND_AUTO_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
     LDTK_PLACEABLE_ENEMIES, ldtkFieldDef, ldtkEntityDef, ldtkLayerDef, ldtkLayerInstance,
     ldtkTilesetUid, ldtkEnumUid, ldtkGroupUid, ldtkRuleUid,
     ldtkParseEnemies, ldtkBuildContext, ldtkRenderTileset, ldtkRenderObjects,

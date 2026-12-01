@@ -1660,6 +1660,11 @@
             "type": "string",
             "pattern": "\\S"
           },
+          "layer": {
+            "enum": ["foreground", "background"],
+            "default": "foreground",
+            "description": "Paint on Landform for foreground or BackgroundAuto for scenery."
+          },
           "tiles": {
             "type": "object",
             "additionalProperties": false,
@@ -1705,6 +1710,14 @@
               },
               "inner_br": {
                 "$ref": "#/$defs/metatileRef"
+              },
+              "bottom_inner_tl": {
+                "$ref": "#/$defs/metatileRef",
+                "description": "Bottom edge beneath a missing upper-left neighbor."
+              },
+              "bottom_inner_tr": {
+                "$ref": "#/$defs/metatileRef",
+                "description": "Bottom edge beneath a missing upper-right neighbor."
               }
             }
           }

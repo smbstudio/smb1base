@@ -161,6 +161,7 @@ const vanillaLib = vanillaLoad({ level: levelvanillafile.text, levelCommon: leve
   common: commonfile.text, player: playerfile.text });
 // One LDtk world per game world. The project wide layout fields are null in multi world projects.
 project.worlds = vanillaLdtkWorlds(vanillaLib, project, ctx);
+vanillaLdtkLandforms(project, ctx);
 project.levels = [];
 project.flags.push("MultiWorlds");
 Object.assign(project, { worldLayout: null, worldGridWidth: null, worldGridHeight: null,

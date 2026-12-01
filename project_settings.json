@@ -708,6 +708,28 @@
   ],
   "landforms": [
     {"id": 0, "name": "ground", "tiles": {"center": 84}},
-    {"id": 1, "name": "cloud", "tiles": {"center": 136}}
+    {"id": 1, "name": "cloud_terrain", "tiles": {"center": 136}},
+    {"id": 2, "name": "brick", "tiles": {"center": 82}},
+    {"id": 3, "name": "brick_lined", "tiles": {"center": 81}},
+    {"id": 4, "name": "pipe", "tiles": {
+      "center": 20, "top_left": 18, "top_right": 19, "left": 20, "right": 21, "bottom_left": 20, "bottom_right": 21
+    }},
+    {"id": 5, "name": "warp_pipe", "tiles": {
+      "center": 20, "top_left": 16, "top_right": 17, "left": 20, "right": 21, "bottom_left": 20, "bottom_right": 21
+    }},
+    {"id": 6, "name": "side_pipe", "tiles": {
+      "center": 29, "top_left": 28, "top_right": 30, "bottom_left": 31, "bottom": 32, "bottom_right": 33
+    }},
+    {"id": 7, "name": "cloud", "layer": "background", "tiles": {
+      "center": 129, "top_left": 128, "top_right": 130, "bottom_left": 131, "bottom": 132, "bottom_right": 133
+    }},
+    {"id": 8, "name": "bush", "layer": "background", "tiles": {"center": 3, "top_left": 2, "top_right": 4}},
+    {"id": 9, "name": "hill", "layer": "background", "tiles": {
+      "center": 10, "top": 7, "top_left": 5, "top_right": 8, "left": 5, "right": 8,
+      "bottom_left": 5, "bottom_right": 8, "inner_tl": 6, "bottom_inner_tl": 6, "bottom_inner_tr": 9
+    }},
+    {"id": 10, "name": "water_surface", "layer": "background", "tiles": {"center": 135, "top": 134}},
+    {"id": 11, "name": "tree_ledge", "tiles": {"center": 23, "top_left": 22, "top_right": 24}},
+    {"id": 12, "name": "mushroom_ledge", "tiles": {"center": 26, "top_left": 25, "top_right": 27}}
   ]
 }

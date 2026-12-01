@@ -7,6 +7,7 @@ const LANDFORM_SLOTS = [
   "left", "center", "right",
   "bottom_left", "bottom", "bottom_right",
   "inner_tl", "inner_tr", "inner_bl", "inner_br",
+  "bottom_inner_tl", "bottom_inner_tr",
 ];
 const LANDFORM_SLOT_COUNT = LANDFORM_SLOTS.length;
 
@@ -17,6 +18,7 @@ const LANDFORM_FALLBACK = {
   bottom_left: "bottom", bottom_right: "bottom",
   top: "center", bottom: "center", left: "center", right: "center",
   inner_tl: "center", inner_tr: "center", inner_bl: "center", inner_br: "center",
+  bottom_inner_tl: "bottom", bottom_inner_tr: "bottom",
 };
 
 function landformSlotName(mask) {
@@ -32,7 +34,12 @@ function landformSlotName(mask) {
     if (!has("SE")) return "inner_br";
     return "center";
   }
-  return col === "center" ? row : `${row}_${col}`;
+  if (col !== "center") return `${row}_${col}`;
+  if (row === "bottom" && has("W")) {
+    if (!has("NW")) return "bottom_inner_tl";
+    if (!has("NE")) return "bottom_inner_tr";
+  }
+  return row;
 }
 
 // 256-entry neighbor mask -> slot index table
@@ -56,6 +63,9 @@ function landformBuildSets(sets, metatileIds) {
     }
     if (set.id !== index) fail("id must equal the set's position in the array");
     if (typeof set.name !== "string" || !set.name.trim()) fail("name must be a nonempty string");
+    if (Object.hasOwn(set, "layer") && !["foreground", "background"].includes(set.layer)) {
+      fail('layer must be "foreground" or "background"');
+    }
     const tiles = set.tiles;
     if (tiles === null || typeof tiles !== "object" || Array.isArray(tiles)) {
       fail("tiles must be an object mapping slot names to metatile ids");
