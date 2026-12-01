@@ -22,6 +22,17 @@
     <main id="content"></main>
   </div>
   <ul id="errors"></ul>
+  <aside id="build-error" hidden>
+    <div class="toast-heading">
+      <strong id="build-error-title"></strong>
+      <div class="inline">
+        <button id="copy-build-error" type="button">Copy error</button>
+        <button id="dismiss-build-error" type="button" aria-label="Dismiss build error">Close</button>
+      </div>
+    </div>
+    <pre id="build-error-output" role="alert" aria-labelledby="build-error-title"></pre>
+    <a id="js65-download" href="https://jsnesx.github.io/js65/download/" hidden>Download js65</a>
+  </aside>
   <script src="js/neutralino.js"></script>
   <script src="js/schema.js"></script>
   <script src="js/preview.js"></script>

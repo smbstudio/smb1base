@@ -2,7 +2,7 @@ build/
 *.nes
 tools/Windows/emulator/*
 !tools/Windows/emulator/Mesen.exe
-tools/Windows/SMB Prop Edit/.tmp/
+/.tmp/
 __pycache__/
 .DS_Store
 *.mp4

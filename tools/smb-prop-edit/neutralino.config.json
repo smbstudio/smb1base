@@ -12,13 +12,17 @@
   "enableNativeAPI": true,
   "tokenSecurity": "one-time",
   "logging": { "enabled": false, "writeToLogFile": false },
+  "commandAllowList": ["js65", "./js65"],
   "nativeAllowList": [
     "app.exit",
+    "clipboard.writeText",
     "filesystem.readFile",
     "filesystem.readBinaryFile",
     "filesystem.getStats",
     "filesystem.writeFile",
     "filesystem.getAbsolutePath",
+    "os.execCommand",
+    "os.open",
     "os.showMessageBox"
   ],
   "modes": {
@@ -34,7 +38,7 @@
     }
   },
   "cli": {
-    "binaryName": "SMB Prop Edit",
+    "binaryName": "smb-prop-edit",
     "resourcesPath": "/resources/",
     "extensionsPath": "/extensions/",
     "clientLibrary": "/resources/js/neutralino.js",
@@ -44,18 +48,18 @@
   "buildScript": {
     "win": {
       "architecture": ["x64"],
-      "appName": "SMB Prop Edit"
+      "appName": "smb-prop-edit"
     },
     "mac": {
       "architecture": ["universal"],
       "minimumOS": "14.0",
-      "appName": "SMB Prop Edit",
+      "appName": "smb-prop-edit",
       "appBundleName": "SMB Prop Edit",
       "appIdentifier": "smb1base.smbpropedit"
     },
     "linux": {
       "architecture": ["x64", "arm64", "armhf"],
-      "appName": "SMB Prop Edit"
+      "appName": "smb-prop-edit"
     }
   }
 }

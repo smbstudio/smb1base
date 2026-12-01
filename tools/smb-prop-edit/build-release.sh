@@ -8,8 +8,9 @@ case "${1:-all}" in
 esac
 
 editor_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=$(cd -- "$editor_dir/../.." && pwd)
 scripts_dir="$editor_dir/build-scripts"
-windows_dir="$editor_dir/../Windows/SMB Prop Edit"
+license_dir="$repo_dir/tools/Windows/smb-prop-edit"
 release_dir="$editor_dir/dist/release"
 
 for tool in neu jq; do
@@ -49,9 +50,10 @@ for platform in "${platforms[@]}"; do
     mv "release/$platform" "$release_dir/"
     if [[ "$platform" == win ]]; then
         windows_name=$(jq -er '.buildScript.win.appName' neutralino.config.json)
-        cp "$release_dir/win/x64/$windows_name.exe" "$windows_dir/$windows_name.exe"
+        cp "$release_dir/win/x64/$windows_name.exe" "$repo_dir/$windows_name.exe"
+        echo "Windows executable is at $repo_dir/$windows_name.exe"
     fi
 done
 
-cp "$windows_dir"/Neutralino*-LICENSE.txt "$release_dir/"
+cp "$license_dir"/Neutralino*-LICENSE.txt "$release_dir/"
 echo "Release apps are in $release_dir"

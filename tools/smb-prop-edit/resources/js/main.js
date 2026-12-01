@@ -3,7 +3,7 @@ const USER_FILE = "user_settings.json";
 const SCHEMA_FILE = "project_settings.schema.json";
 
 let dir, projectText, userText, defaults, settingsOverrides, savedData, data, schema;
-let loaderSource, landformSource, currentTab, undoHistory, loading, saving;
+let loaderSource, landformSource, currentTab, undoHistory, loading, saving, building;
 let errors = [];
 const open = new WeakSet();   // expanded cards, by value so it survives reordering
 const filters = {};
@@ -74,9 +74,13 @@ function check() {
   }));
   for (const tab of $("tabs").children) tab.classList.toggle("bad", errors.some(e => tabOf(e.path) === tab.dataset.key));
   repaint();
+  updateSaveStatus();
+}
+
+function updateSaveStatus() {
   const changed = dirty();
-  $("save").disabled = !changed || errors.length > 0;
-  $("status").textContent = errors.length ? "Fix the errors below to save" : changed ? "Unsaved changes" : "Saved";
+  $("save").disabled = building || !changed || errors.length > 0;
+  $("status").textContent = building ? "Building ROM..." : errors.length ? "Fix the errors below to save" : changed ? "Unsaved changes" : "Saved";
 }
 
 // ---- Form ----
@@ -972,8 +976,10 @@ function reloadChr() {
       if (result.status === "rejected") missing.push(name + ".chr");
       return [name, result.status === "fulfilled" ? result.value : new Uint8Array(0)];
     }));
-    $("missing").textContent = missing.length ? `Run js65 build to get previews (missing ${missing.join(", ")})` : "";
+    $("missing").textContent = missing.length ? "Preview graphics missing" : "";
+    $("missing").title = missing.join(", ");
     repaint();
+    return missing;
   })().finally(() => { chrReload = undefined; });
   return chrReload;
 }
@@ -1008,7 +1014,7 @@ async function load() {
     landformSource = await read("src/gen/landform.js");
     chrBankDefines = readChrBankDefines(await read("inc/constants.inc"));
     loadGraphics(await read("src/gen/chr_tools.js"), await read("src/gen/ldtk_gen.js"));
-    await reloadChr();
+    await prepareChr();
     projectText = loadedProject;
     userText = loadedUser;
     settingsOverrides = overrides;
@@ -1040,24 +1046,106 @@ async function load() {
   check();
 }
 
+async function runJs65(args) {
+  let executable = "js65";
+  if (NL_OS !== "Windows") {
+    try {
+      const local = await Neutralino.filesystem.getStats(`${dir}/js65`);
+      if (local.isFile) executable = "./js65";
+    } catch (e) {
+      if (e.code !== "NE_FS_NOPATHE") throw e;
+    }
+  }
+  const { exitCode, stdOut, stdErr } = await Neutralino.os.execCommand(`${executable} ${args}`, { cwd: dir });
+  if (exitCode === 0) return;
+  const output = [stdErr.trim(), stdOut.trim()].filter(Boolean).join("\n\n");
+  const missing = exitCode === 127 || exitCode === 9009;
+  const summary = missing ? "js65 was not found. Install it on PATH or place its executable in the project root."
+    : `js65 ${args} exited with code ${exitCode}.`;
+  const error = new Error(output ? `${summary}\n\n${output}` : summary);
+  if (missing) error.code = "JS65_NOT_FOUND";
+  throw error;
+}
+
+function showBuildError(title, error) {
+  $("build-error-title").textContent = title;
+  $("js65-download").hidden = error.code !== "JS65_NOT_FOUND";
+  const message = error.message ?? error.code ?? String(error);
+  const lines = message.split(/\r\n?|\n/, 5);
+  const preview = lines.slice(0, 4).join("\n");
+  const copy = $("copy-build-error");
+  copy.textContent = "Copy error";
+  copy.onclick = async function copyError() {
+    let label = "Copied";
+    try {
+      await Neutralino.clipboard.writeText(message);
+    } catch {
+      label = "Copy failed. Retry";
+    }
+    if (copy.onclick === copyError) copy.textContent = label;
+  };
+  const output = $("build-error-output");
+  output.textContent = "";
+  $("build-error").hidden = false;
+  output.textContent = lines.length > 4 ? `${preview}…` : preview;
+}
+
+async function prepareChr() {
+  $("build-error").hidden = true;
+  const missing = await reloadChr();
+  try {
+    await runJs65("--version");
+  } catch (e) {
+    showBuildError("Could not start js65.", e);
+    return;
+  }
+  if (!missing.length) return;
+  $("status").textContent = "Generating preview graphics...";
+  try {
+    await runJs65("build extract_chr");
+  } catch (e) {
+    showBuildError("Could not generate preview graphics.", e);
+  }
+  await reloadChr();
+}
+
+async function buildProject() {
+  $("build-error").hidden = true;
+  try {
+    await runJs65("build");
+  } catch (e) {
+    showBuildError("Settings saved. ROM build failed.", e);
+    return;
+  }
+  if (chrReload) await chrReload;
+  await reloadChr();
+}
+
 async function save() {
   if (loading || saving || $("save").disabled) return;
   saving = true;
   try {
-    if (await read(FILE) !== projectText) throw new Error(`${FILE} changed on disk. Reload before saving.`);
-    if (await readUserSettings() !== userText &&
-        !await ask("File changed", `${USER_FILE} was changed by another program. Overwrite those changes?`)) return;
-    if ($("save").disabled) return;
-    const snapshot = JSON.stringify(data);
-    const out = JSON.stringify(settingsOverrides.diffSettings(defaults, data), null, 2) + "\n";
-    await Neutralino.filesystem.writeFile(`${dir}/${USER_FILE}`, out);
-    userText = out;
-    savedData = snapshot;
-    check();
-  } catch (e) {
-    await Neutralino.os.showMessageBox("Save failed", e.message ?? e.code, "OK", "ERROR");
+    try {
+      if (await read(FILE) !== projectText) throw new Error(`${FILE} changed on disk. Reload before saving.`);
+      if (await readUserSettings() !== userText &&
+          !await ask("File changed", `${USER_FILE} was changed by another program. Overwrite those changes?`)) return;
+      if ($("save").disabled) return;
+      const snapshot = JSON.stringify(data);
+      const out = JSON.stringify(settingsOverrides.diffSettings(defaults, data), null, 2) + "\n";
+      await Neutralino.filesystem.writeFile(`${dir}/${USER_FILE}`, out);
+      userText = out;
+      savedData = snapshot;
+    } catch (e) {
+      await Neutralino.os.showMessageBox("Save failed", e.message ?? e.code, "OK", "ERROR");
+      return;
+    }
+    building = true;
+    updateSaveStatus();
+    await buildProject();
   } finally {
     saving = false;
+    building = false;
+    updateSaveStatus();
   }
 }
 
@@ -1066,6 +1154,16 @@ async function quit() {
 }
 
 $("save").onclick = save;
+$("dismiss-build-error").onclick = () => { $("build-error").hidden = true; };
+$("js65-download").onclick = async e => {
+  e.preventDefault();
+  const url = e.currentTarget.href;
+  try {
+    await Neutralino.os.open(url);
+  } catch {
+    await Neutralino.os.showMessageBox("Could not open download page", url, "OK", "ERROR");
+  }
+};
 $("undo").onclick = () => travel("undo");
 $("redo").onclick = () => travel("redo");
 $("area").onchange = e => { previewArea = e.target.value; repaint(); };
@@ -1088,5 +1186,5 @@ document.addEventListener("keydown", e => {
 
 Neutralino.init();
 Neutralino.events.on("windowClose", quit);
-window.addEventListener("focus", () => { if (data) reloadChr(); });
+window.addEventListener("focus", () => { if (data && !loading && !building) reloadChr(); });
 load();
