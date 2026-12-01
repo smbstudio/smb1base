@@ -890,10 +890,11 @@ function groundOverrides() {
     sky(7, "Control 7 background", "Also loads all of the castle palettes.")));
 }
 
-const section = (id, heading, build) => {
-  const node = el("details", { className: "section", open: !filters["closed." + id] },
+const section = (id, heading, build, defaultOpen = true) => {
+  const closedKey = "closed." + id;
+  const node = el("details", { className: "section", open: !(filters[closedKey] ?? !defaultOpen) },
     el("summary", { textContent: heading }), build());
-  node.ontoggle = () => { filters["closed." + id] = !node.open; };
+  node.ontoggle = () => { filters[closedKey] = !node.open; };
   return node;
 };
 
@@ -902,19 +903,18 @@ function draw() {
   const scroll = main.scrollTop;
   const s = resolve(schema.properties[currentTab], schema);
   let body;
-  // The top groups of a tab start expanded
   const groups = s.properties && Object.values(s.properties).every(p => resolve(p, schema).type === "object");
   if (currentTab === "metasprites") {
     body = metaspriteEditor();
   } else if (currentTab === "player") {
     const colors = resolve(schema.properties.palettes, schema).properties.player;
     body = el("div", {},
-      section("player.physics", "Physics", () => field(s.properties.physics, data.player, "physics")),
+      section("player.physics", "Physics", () => field(s.properties.physics, data.player, "physics"), false),
       section("player.palettes", "Palettes", () => el("div", {},
         el("div", { className: "help", textContent: "These replace sprite palette 0. Fiery applies to both players." }),
-        field(colors, data.palettes, "player"))),
-      section("player.animations", "Animations", playerAnimations),
-      section("player.graphics", "Graphics", playerGraphics));
+        field(colors, data.palettes, "player")), false),
+      section("player.animations", "Animations", playerAnimations, false),
+      section("player.graphics", "Graphics", playerGraphics, false));
   } else if (groups) {
     body = el("div", {}, ...Object.entries(s.properties).map(([key, child]) =>
       section(currentTab + key, title(key), () => field(child, data[currentTab], key))));
