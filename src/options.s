@@ -16,7 +16,7 @@ generateSettings(a, applySettingsOverrides(defaults, userSettingsText(userSettin
 
 ;;;;;;;;;;;;;;;;;;;
 ; Internal validation for the options. If you see one of these error messages, you need to follow the instructions and
-; update the build options in the project settings editor.
+; update the build options in SMB Prop Edit.
 
 .macro bool_option name, default
 .local DefaultVal

@@ -3,3 +3,4 @@ dist/
 .tmp/
 *.log
 resources/js/neutralino.js
+resources/js/neutralino.d.ts
