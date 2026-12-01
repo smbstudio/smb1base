@@ -1,19 +1,22 @@
 ;;;;;;;;;;;;;;;;;;;
-; Every setting lives in project_settings.json (project_settings.schema.json describes the build settings).
+; project_settings.json defaults are merged with optional user_settings.json overrides.
 ; src/project_settings.js maps them to assembly constants, before anything else is included.
 
 ; Declarations can't be inside an include guard
 .jsinput settingsFile, "project_settings.json"
+.jsinput userSettingsFiles, "user_settings.jso?"
 .jsinput playerAnimationDefaultsFile, "src/player_animation_defaults.json"
+.jsinclude "src/settings_overrides.js"
 .jsinclude "src/project_settings.js"
 .jsbegin
-generateSettings(a, settingsFile.text, playerAnimationDefaultsFile.text);
+const defaults = parseProjectSettings(settingsFile.text, playerAnimationDefaultsFile.text);
+generateSettings(a, applySettingsOverrides(defaults, userSettingsText(userSettingsFiles)));
 .jsend
 
 
 ;;;;;;;;;;;;;;;;;;;
 ; Internal validation for the options. If you see one of these error messages, you need to follow the instructions and
-; update the build options in project_settings.json.
+; update the build options in the project settings editor.
 
 .macro bool_option name, default
 .local DefaultVal

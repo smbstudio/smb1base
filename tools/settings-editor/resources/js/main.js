@@ -1,7 +1,9 @@
 const FILE = "project_settings.json";
+const USER_FILE = "user_settings.json";
 const SCHEMA_FILE = "project_settings.schema.json";
 
-let dir, text, data, schema, loaderSource, playerAnimationDefaults, landformSource, currentTab, undoHistory;
+let dir, projectText, userText, defaults, settingsOverrides, savedData, data, schema;
+let loaderSource, landformSource, currentTab, undoHistory, loading, saving;
 let errors = [];
 const open = new WeakSet();   // expanded cards, by value so it survives reordering
 const filters = {};
@@ -30,7 +32,7 @@ const title = key => {
 const spriteLabel = name => String(name).toLowerCase().replaceAll("_", " ").replace(/(^| )\w/g, c => c.toUpperCase());
 // Lets a filter match whether it was typed with spaces or underscores
 const matchesName = (name, text) => spriteLabel(name).toLowerCase().includes(spriteLabel(text).toLowerCase());
-const dirty = () => data !== undefined && JSON.stringify(data) !== JSON.stringify(parseSpans(text).value);
+const dirty = () => data !== undefined && JSON.stringify(data) !== savedData;
 
 async function ask(heading, message) {
   return await Neutralino.os.showMessageBox(heading, message, "YES_NO", "WARNING") === "YES";
@@ -44,7 +46,7 @@ function buildErrors(json) {
   console.log = () => {};
   try {
     const assembler = { assign() {}, label() {}, byte() {} };
-    new Function(loaderSource + "\nreturn generateSettings;")()(assembler, json, playerAnimationDefaults);
+    new Function(loaderSource + "\nreturn generateSettings;")()(assembler, JSON.parse(json));
     // Bank validation runs when the build emits the table, after the CHR constants are available.
     globalThis.settingsTables.playerBanks(assembler, chrBankDefines);
     const buildSets = new Function(landformSource + "\nreturn landformBuildSets;")();
@@ -949,6 +951,17 @@ function travel(direction) {
 const read = name => Neutralino.filesystem.readFile(`${dir}/${name}`);
 let chrReload;
 
+async function readUserSettings() {
+  const path = `${dir}/${USER_FILE}`;
+  try {
+    await Neutralino.filesystem.getStats(path);
+  } catch (e) {
+    if (e.code === "NE_FS_NOPATHE") return undefined;
+    throw e;
+  }
+  return read(USER_FILE);
+}
+
 function reloadChr() {
   chrReload ??= (async () => {
     const results = await Promise.allSettled(CHR_FILES.map(async name =>
@@ -980,26 +993,36 @@ async function findProject() {
 }
 
 async function load() {
+  if (loading || saving) return;
+  loading = true;
   try {
     dir ??= await findProject();
-    const loaded = await read(FILE);
+    const loadedProject = await read(FILE);
+    const loadedUser = await readUserSettings();
+    const overridesSource = await read("src/settings_overrides.js");
+    const overrides = new Function(overridesSource + "\nreturn { parseProjectSettings, applySettingsOverrides, diffSettings };")();
+    const loadedDefaults = overrides.parseProjectSettings(loadedProject, await read("src/player_animation_defaults.json"));
+    const loadedData = overrides.applySettingsOverrides(structuredClone(loadedDefaults), loadedUser);
     schema = JSON.parse(await read(SCHEMA_FILE));
     loaderSource = await read("src/project_settings.js");
-    playerAnimationDefaults = await read("src/player_animation_defaults.json");
     landformSource = await read("src/gen/landform.js");
     chrBankDefines = readChrBankDefines(await read("inc/constants.inc"));
     loadGraphics(await read("src/gen/chr_tools.js"), await read("src/gen/ldtk_gen.js"));
     await reloadChr();
-    data = JSON.parse(loaded);
-    const migrate = new Function(loaderSource + "\nreturn migratePlayerAnimation;")();
-    migrate(data, JSON.parse(playerAnimationDefaults));
-    text = loaded;
+    projectText = loadedProject;
+    userText = loadedUser;
+    settingsOverrides = overrides;
+    defaults = loadedDefaults;
+    data = loadedData;
+    savedData = JSON.stringify(data);
     undoHistory = createHistory(data);
   } catch (e) {
     $("file").textContent = "Could not load: " + (e.message ?? e.code);
     return;
+  } finally {
+    loading = false;
   }
-  $("file").textContent = `${dir}/${FILE}`;
+  $("file").textContent = `${dir}/${USER_FILE}`;
   // The behavior catalogs are chosen from on the objects tab. They only change along with the asm.
   const hidden = ["$schema", "version", "object_defaults", "palettes", "draw_methods", "behaviors"];
   const keys = Object.keys(schema.properties).filter(k => !hidden.includes(k) && k in data);
@@ -1018,18 +1041,23 @@ async function load() {
 }
 
 async function save() {
-  if ($("save").disabled) return;
+  if (loading || saving || $("save").disabled) return;
+  saving = true;
   try {
-    if (await read(FILE) !== text &&
-        !await ask("File changed", "The file was changed by another program. Overwrite those changes?")) return;
-    const out = serialize(data, text);
-    // Never write something that does not read back as what is on screen
-    if (JSON.stringify(JSON.parse(out)) !== JSON.stringify(data)) throw new Error("internal formatting error");
-    await Neutralino.filesystem.writeFile(`${dir}/${FILE}`, out);
-    text = out;
+    if (await read(FILE) !== projectText) throw new Error(`${FILE} changed on disk. Reload before saving.`);
+    if (await readUserSettings() !== userText &&
+        !await ask("File changed", `${USER_FILE} was changed by another program. Overwrite those changes?`)) return;
+    if ($("save").disabled) return;
+    const snapshot = JSON.stringify(data);
+    const out = JSON.stringify(settingsOverrides.diffSettings(defaults, data), null, 2) + "\n";
+    await Neutralino.filesystem.writeFile(`${dir}/${USER_FILE}`, out);
+    userText = out;
+    savedData = snapshot;
     check();
   } catch (e) {
     await Neutralino.os.showMessageBox("Save failed", e.message ?? e.code, "OK", "ERROR");
+  } finally {
+    saving = false;
   }
 }
 
@@ -1043,7 +1071,7 @@ $("redo").onclick = () => travel("redo");
 $("area").onchange = e => { previewArea = e.target.value; repaint(); };
 $("override").onchange = e => { previewOverride = e.target.value; repaint(); };
 $("reload").onclick = async () => {
-  if (!dirty() || await ask("Unsaved changes", "Discard your changes and reload the file?")) load();
+  if (!saving && (!dirty() || await ask("Unsaved changes", "Discard your changes and reload the file?"))) load();
 };
 document.addEventListener("click", e => { if (!e.target.closest("#picker")) $("picker")?.remove(); });
 document.addEventListener("change", () => undoHistory?.commit());

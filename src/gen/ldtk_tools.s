@@ -21,6 +21,8 @@
 .jsinput sprchrfiles, "chr/sprites_*.chr"
 .jsinput ldtkfile, "levels/project.ldtk"
 .jsinput settingsFile, "project_settings.json"
+.jsinput userSettingsFiles, "user_settings.jso?"
+.jsinput playerAnimationDefaultsFile, "src/player_animation_defaults.json"
 ; Globs so that a missing file is an empty list instead of an error
 .jsinput stampfiles, "build/ldtk_tools*.stamp"
 .jsinput tilesetfiles, "levels/tilesets/gen_*.png"
@@ -30,6 +32,7 @@
 .jsinclude "src/gen/landform.js"
 .jsinclude "src/gen/chr_tools.js"
 .jsinclude "src/gen/ldtk_gen.js"
+.jsinclude "src/settings_overrides.js"
 .jsbegin
 
 // A single a.byte call with too many bytes overflows the call stack
@@ -54,7 +57,9 @@ function hashText(text) {
 
 // The area types that have a TILESET_ segment above
 const TILESET_AREAS = ["water", "ground", "underground", "castle"];
-const ctx = ldtkBuildContext(settingsFile.text);
+const defaults = parseProjectSettings(settingsFile.text, playerAnimationDefaultsFile.text);
+const settings = applySettingsOverrides(defaults, userSettingsText(userSettingsFiles));
+const ctx = ldtkBuildContext(JSON.stringify(settings));
 // Checked here too: this project runs first and would otherwise rewrite the .ldtk from a bad list
 if (ctx.areas.join() !== TILESET_AREAS.join()) {
   throw new Error(`project_settings.json area_types must be ${TILESET_AREAS.join(", ")}: ` +

@@ -9,6 +9,7 @@ __pycache__/
 tools/Windows/NEXXT 3.0/presets and configs/*
 js65.exe
 js65
+/user_settings.json
 
 
 # Extracted from the base rom by src/gen/extract_chr.s

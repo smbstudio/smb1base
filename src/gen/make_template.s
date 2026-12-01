@@ -7,6 +7,9 @@
 .segment "LDTK_PROJECT" :mem 0 :size $4000000 :off 0 :out "levels/project.ldtk"
 
 .jsinput settingsFile, "project_settings.json"
+.jsinput userSettingsFiles, "user_settings.jso?"
+.jsinput playerAnimationDefaultsFile, "src/player_animation_defaults.json"
+.jsinclude "src/settings_overrides.js"
 .jsinclude "src/gen/landform.js"
 .jsinclude "src/gen/ldtk_gen.js"
 .jsinput levelvanillafile, "src/level_vanilla.s"
@@ -22,7 +25,9 @@ const GRID = 16;
 // One page is 16x13 metatiles. The GridVania world grid makes LDtk resize levels in whole pages.
 const PAGE_W = 16 * GRID, PAGE_H = 13 * GRID;
 const LEVEL_W = 2 * PAGE_W, LEVEL_H = PAGE_H;
-const ctx = ldtkBuildContext(settingsFile.text);
+const defaults = parseProjectSettings(settingsFile.text, playerAnimationDefaultsFile.text);
+const settings = applySettingsOverrides(defaults, userSettingsText(userSettingsFiles));
+const ctx = ldtkBuildContext(JSON.stringify(settings));
 const GROUND_TILESET = ldtkTilesetUid(ctx, "ground");
 const GROUND_PATH = "tilesets/gen_ground.png";
 const UID = { Entities: 1, Foreground: 2, Landform: 3, Background: 5, BackgroundAuto: 6, level: 500 };
