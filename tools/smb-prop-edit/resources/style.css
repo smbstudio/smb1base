@@ -57,7 +57,9 @@ details[open] { padding-bottom: 8px; }
 .toast-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #build-error-title { color: var(--bad); }
 #build-error-output { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
-#js65-download:not([hidden]) { display: inline-block; margin-top: 8px; color: var(--accent); }
+#js65-help { margin-top: 8px; gap: 12px; }
+#js65-help[hidden] { display: none; }
+#js65-download { color: var(--accent); }
 .item > .inline { gap: 2px; margin-right: 14px; }
 canvas.preview { image-rendering: pixelated; vertical-align: middle; flex: none; }
 summary > canvas.preview, summary > .strip { margin-right: 10px; }

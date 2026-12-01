@@ -10,7 +10,7 @@ display_name=$(jq -er '.applicationName' "$config")
 bundle_name=$(jq -er '.buildScript.mac.appBundleName' "$config")
 identifier=$(jq -er '.buildScript.mac.appIdentifier' "$config")
 minimum_os=$(jq -er '.buildScript.mac.minimumOS' "$config")
-architectures=$(jq -er '.buildScript.mac.architecture[]' "$config")
+architectures=$(jq -er '.buildScript.mac.architecture[]' "$config" | tr -d '\r')
 scaffold="$(dirname -- "${BASH_SOURCE[0]}")/myapp.app"
 
 while IFS= read -r arch; do

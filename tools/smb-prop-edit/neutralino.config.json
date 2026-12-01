@@ -12,7 +12,7 @@
   "enableNativeAPI": true,
   "tokenSecurity": "one-time",
   "logging": { "enabled": false, "writeToLogFile": false },
-  "commandAllowList": ["js65", "./js65"],
+  "commandAllowList": ["js65", "./js65", "curl", "tar", "%SystemRoot%/System32/tar.exe"],
   "nativeAllowList": [
     "app.exit",
     "clipboard.writeText",
@@ -20,6 +20,7 @@
     "filesystem.readBinaryFile",
     "filesystem.getStats",
     "filesystem.writeFile",
+    "filesystem.remove",
     "filesystem.getAbsolutePath",
     "os.execCommand",
     "os.open",

@@ -952,6 +952,7 @@ function travel(direction) {
 
 // ---- Files ----
 
+const JS65_RELEASES = "https://github.com/jsnesx/js65/releases/latest/download";
 const read = name => Neutralino.filesystem.readFile(`${dir}/${name}`);
 let chrReload;
 
@@ -1067,9 +1068,49 @@ async function runJs65(args) {
   throw error;
 }
 
+function js65Asset() {
+  if (NL_OS === "Windows") return "js65-bun-win-x64.zip";
+  if (NL_OS === "Darwin") return NL_ARCH === "arm64" ? "js65-bun-osx-arm64.tar.gz" : undefined;
+  if (["x64", "arm64"].includes(NL_ARCH)) return `js65-bun-linux-${NL_ARCH}.tar.gz`;
+}
+
+async function downloadJs65() {
+  if (loading || saving) return;
+  loading = true;
+  const windows = NL_OS === "Windows";
+  const asset = js65Asset();
+  const archive = windows ? "js65-download.zip" : "js65-download.tar.gz";
+  // Git's GNU tar on PATH cannot extract zip files
+  const tar = windows ? "%SystemRoot%/System32/tar.exe" : "tar";
+  const run = async command => {
+    const { exitCode, stdErr } = await Neutralino.os.execCommand(command, { cwd: dir });
+    if (exitCode !== 0) throw new Error(stdErr.trim() || `${command} exited with code ${exitCode}.`);
+  };
+  const button = $("fetch-js65");
+  button.disabled = true;
+  button.textContent = "Downloading...";
+  try {
+    await run(`curl -fsSL -o ${archive} ${JS65_RELEASES}/${asset}`);
+    await run(`${tar} -xf ${archive} ${windows ? "js65.exe" : "js65"}`);
+    await prepareChr();
+  } catch (e) {
+    e.offerDownload = true;
+    showBuildError("Could not download js65.", e);
+  } finally {
+    // The archive is absent if curl failed
+    await Neutralino.filesystem.remove(`${dir}/${archive}`).catch(() => {});
+    button.disabled = false;
+    button.textContent = "Download latest js65";
+    loading = false;
+    updateSaveStatus();
+  }
+}
+
 function showBuildError(title, error) {
   $("build-error-title").textContent = title;
-  $("js65-download").hidden = error.code !== "JS65_NOT_FOUND";
+  const offer = error.offerDownload || error.code === "JS65_NOT_FOUND";
+  $("js65-help").hidden = !offer;
+  $("fetch-js65").hidden = !js65Asset();
   const message = error.message ?? error.code ?? String(error);
   const lines = message.split(/\r\n?|\n/, 5);
   const preview = lines.slice(0, 4).join("\n");
@@ -1096,6 +1137,8 @@ async function prepareChr() {
   try {
     await runJs65("--version");
   } catch (e) {
+    e.offerDownload = true;
+    e.message = `Download js65 into ${dir}, or install it manually.\n\n${e.message ?? e.code}`;
     showBuildError("Could not start js65.", e);
     return;
   }
@@ -1155,6 +1198,7 @@ async function quit() {
 
 $("save").onclick = save;
 $("dismiss-build-error").onclick = () => { $("build-error").hidden = true; };
+$("fetch-js65").onclick = downloadJs65;
 $("js65-download").onclick = async e => {
   e.preventDefault();
   const url = e.currentTarget.href;
