@@ -5,7 +5,7 @@ set -euo pipefail
 config=neutralino.config.json
 binary=$(jq -er '.cli.binaryName' "$config")
 app_name=$(jq -er '.buildScript.win.appName' "$config")
-architectures=$(jq -er '.buildScript.win.architecture[]' "$config")
+architectures=$(jq -er '.buildScript.win.architecture[]' "$config" | tr -d '\r')
 
 while IFS= read -r arch; do
     destination="release/win/$arch"
