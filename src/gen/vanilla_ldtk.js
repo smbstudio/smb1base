@@ -97,7 +97,8 @@ function vanillaLdtkWorlds(lib, project, ctx) {
   let nextIid = 1;
   const iid = () => `00000000-0000-4000-a000-${String(nextIid++).padStart(12, "0")}`;
   const worldIid = world => `00000000-0000-4000-b000-${String(world + 1).padStart(12, "0")}`;
-  const enemyById = new Map(ctx.placeableEnemies.map(e => [e.value, entDef("gen_" + e.name)]));
+  const entitiesByUid = new Map(defs.entities.map(def => [def.uid, def]));
+  const enemyById = new Map(ctx.placeableEnemies.map(e => [e.value, entitiesByUid.get(ldtkEnemyUid(e.value))]));
   const enemyEnumById = id => {
     const e = ctx.enemies.find(e => e.value === id);
     if (!e) throw new Error(`vanilla_ldtk: enemy id ${id} is not in project_settings.json`);
