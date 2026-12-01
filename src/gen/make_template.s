@@ -30,7 +30,7 @@ const settings = applySettingsOverrides(defaults, userSettingsText(userSettingsF
 const ctx = ldtkBuildContext(JSON.stringify(settings));
 const GROUND_TILESET = ldtkTilesetUid(ctx, "ground");
 const GROUND_PATH = "tilesets/gen_ground.png";
-const UID = { Entities: 1, Foreground: 2, Landform: 3, Background: 5, BackgroundAuto: 6, level: 500 };
+const UID = { Entities: 1, Foreground: 2, Landform: 3, Background: 5, [LDTK_BACKGROUND_AUTO_LAYER]: 6, level: 500 };
 const ENT = {};
 ["PipeEntrance", "PipeExit", "Text", "LoopTrigger", "Checkpoint", "Start", "Frenzy", "ScrollLock"].forEach((n, i) => { ENT[n] = 11 + i; });
 
@@ -69,7 +69,7 @@ const levelFields = [
 
 const layerDef = (identifier, type, extra) => ldtkLayerDef(identifier, UID[identifier], type, extra);
 
-// Plain user-owned auto rules (one IntGrid value -> one metatile) so BackgroundAuto isn't empty
+// Plain user-owned auto rules (one IntGrid value -> one metatile) so the background auto layer isn't empty
 function sampleGroup(uid, name, valueToTile) {
   const rules = Object.entries(valueToTile).map(([value, tile], i) => sampleRule(uid * 10 + i, Number(value), tile));
   return {
@@ -90,12 +90,12 @@ const intValue = (value, identifier, color) => ({ value, identifier, color, tile
 
 const layers = [
   // Order matters: hand-drawn tile layers sit above the auto-layers they override, and the importer
-  // resolves each cell the same way (Foreground over Landform, Background over BackgroundAuto)
+  // resolves each cell the same way (Foreground over Landform, Background over Background_Auto)
   layerDef("Entities", "Entities", { uiColor: "#E0504B" }),
   layerDef("Foreground", "Tiles", { tilesetDefUid: GROUND_TILESET }),
   layerDef("Landform", "IntGrid", { autoTilesetDefUid: GROUND_TILESET }),
   layerDef("Background", "Tiles", { tilesetDefUid: GROUND_TILESET }),
-  layerDef("BackgroundAuto", "IntGrid", {
+  layerDef(LDTK_BACKGROUND_AUTO_LAYER, "IntGrid", {
     autoTilesetDefUid: GROUND_TILESET,
     intGridValues: [intValue(1, "water", "#3D8BFD")],
     autoRuleGroups: [sampleGroup(32, "Background", { 1: 135 })],

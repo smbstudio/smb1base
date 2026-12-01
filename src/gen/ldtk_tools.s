@@ -4,7 +4,7 @@
 
 ; Nothing is written unless the data the outputs are generated from (metatiles, enemy ids, palettes, BG chr,
 ; generator code) differs from the hash in build/ldtk_tools.stamp, or a tileset image is missing. Delete the
-; stamp to force a rebuild. Everything not prefixed gen_ in the .ldtk is kept.
+; stamp to force a rebuild. Generated definitions use reserved UIDs.
 ; Each output file needs its own segment here so the file list is static. To add an area type,
 ; add a segment, a name in TILESET_AREAS below and an entry in .gitignore.
 

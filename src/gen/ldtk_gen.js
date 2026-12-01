@@ -3,7 +3,7 @@
 const LDTK_VERSION = "1.5.3";
 const LDTK_ENUM_NAMES = ["MetatileBehavior", "EnemyId", "AreaType", "ScrollMode", "Music", "WorldBehavior", "EntranceStyle"];
 const LDTK_LANDFORM_LAYER = "Landform";
-const LDTK_BACKGROUND_AUTO_LAYER = "BackgroundAuto";
+const LDTK_BACKGROUND_AUTO_LAYER = "Background_Auto";
 const LDTK_ENEMY_LAYER = "Enemies";
 const LDTK_ENEMY_TAG = "enemy";
 const LDTK_GRID = 16;
@@ -27,6 +27,15 @@ const ldtkRuleUid = (setIndex, n) => 2000000 + setIndex * 1000 + n;
 const ldtkEnemyUid = value => 1000300 + value;
 const ldtkEnemyFieldUid = (value, n) => 1100000 + value * 10 + n;
 const LDTK_ENEMY_LAYER_UID = 1000401;
+
+function ldtkDisplayName(name) {
+  return name
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .trim()
+    .replace(/[_\s]+/g, " ")
+    .replace(/\b[a-z]/g, letter => letter.toUpperCase());
+}
 
 const LDTK_STATIC_ENUMS = {
   ScrollMode: ["h_1way", "h_2way", "v_1way_up", "v_1way_down", "v_2way", "four_way"],
@@ -162,7 +171,7 @@ function ldtkEnumDef(ctx, name) {
 
 function ldtkTilesetDef(ctx, area) {
   return {
-    __cWid: 16, __cHei: 16, identifier: "gen_" + area, uid: ldtkTilesetUid(ctx, area),
+    __cWid: 16, __cHei: 16, identifier: ldtkDisplayName(area).replace(/ /g, "_"), uid: ldtkTilesetUid(ctx, area),
     relPath: `tilesets/gen_${area}.png`, embedAtlas: null, pxWid: 256, pxHei: 256, tileGridSize: 16,
     spacing: 0, padding: 0, tags: [], tagsSourceEnumUid: ldtkEnumUid("MetatileBehavior"),
     // One tile per metatile id, so a tag marks the metatile's behavior right in the LDtk tileset view
@@ -209,7 +218,7 @@ function ldtkEntityDef(identifier, uid, color, fields, opts = {}) {
 function ldtkObjectsTilesetDef(ctx) {
   return {
     __cWid: LDTK_OBJECTS_TILESET_WIDTH / LDTK_GRID, __cHei: ctx.objectImages.height / LDTK_GRID,
-    identifier: "gen_objects", uid: LDTK_OBJECTS_TILESET_UID, relPath: "tilesets/gen_objects.png", embedAtlas: null,
+    identifier: "Objects", uid: LDTK_OBJECTS_TILESET_UID, relPath: "tilesets/gen_objects.png", embedAtlas: null,
     pxWid: LDTK_OBJECTS_TILESET_WIDTH, pxHei: ctx.objectImages.height, tileGridSize: LDTK_GRID, spacing: 0, padding: 0,
     tags: [], tagsSourceEnumUid: null, enumTags: [], customData: [], savedSelections: [], cachedPixelData: null,
   };
@@ -220,7 +229,9 @@ function ldtkObjectsTilesetDef(ctx) {
 function ldtkEnemyDef(ctx, enemy) {
   const fields = ["hardMode", "respawn"].map((name, n) =>
     ldtkFieldDef(name, ldtkEnemyFieldUid(enemy.value, n), "Bool", { default: false }));
-  const def = ldtkEntityDef("gen_" + enemy.name, ldtkEnemyUid(enemy.value), "#E0504B", fields,
+  // LDtk's identifier fields use underscores for word breaks, even with Free naming.
+  const identifier = ldtkDisplayName(enemy.name.replace(/Object$/, "")).replace(/ /g, "_");
+  const def = ldtkEntityDef(identifier, ldtkEnemyUid(enemy.value), "#E0504B", fields,
     { tags: [LDTK_ENEMY_TAG] });
   const image = ctx.objectImages.layout.get(enemy.name);
   // Objects with no frames (firebars, small lifts) stay a plain rectangle
@@ -396,7 +407,7 @@ function ldtkLandformGroups(sets) {
     ldtkMinimizeMasks(lut.flatMap((s, m) => s === slot ? [m] : [])));
   return sets.map(set => {
     const value = set.id + 1;
-    const groupName = "gen_landform_" + set.name;
+    const groupName = ldtkDisplayName(set.name);
     const [firstTile] = set.tiles;
     if (set.tiles.every(tile => tile === firstTile)) {
       return ldtkRuleGroup(ldtkGroupUid(set.id), groupName, [ldtkRule(ldtkRuleUid(set.id, 0), 1, [value], firstTile)]);
@@ -417,19 +428,40 @@ function ldtkLandformGroups(sets) {
   });
 }
 
-const ldtkIsGen = o => typeof o.identifier === "string" ? o.identifier.startsWith("gen_") : String(o.name).startsWith("gen_");
+const ldtkHasLegacyPrefix = name => typeof name === "string" && name.startsWith("gen_");
 
 // Replaces every generator-owned definition in the parsed .ldtk and leaves the rest alone.
 function ldtkApplyGenerated(project, ctx) {
   const defs = project.defs;
-  defs.tilesets = [...ctx.areas.map(a => ldtkTilesetDef(ctx, a)), ldtkObjectsTilesetDef(ctx),
-    ...defs.tilesets.filter(t => !ldtkIsGen(t))];
-  defs.enums = [...LDTK_ENUM_NAMES.map(n => ldtkEnumDef(ctx, n)), ...defs.enums.filter(e => !ldtkIsGen(e))];
+  const tilesets = [...ctx.areas.map(a => ldtkTilesetDef(ctx, a)), ldtkObjectsTilesetDef(ctx)];
+  const tilesetUids = new Set(tilesets.map(t => t.uid));
+  defs.tilesets = [...tilesets, ...defs.tilesets.filter(t => !tilesetUids.has(t.uid) && !ldtkHasLegacyPrefix(t.identifier))];
+  defs.enums = [...LDTK_ENUM_NAMES.map(n => ldtkEnumDef(ctx, n)),
+    ...defs.enums.filter(e => !ldtkHasLegacyPrefix(e.identifier))];
 
-  defs.entities = [...ctx.placeableEnemies.map(e => ldtkEnemyDef(ctx, e)), ...defs.entities.filter(e => !ldtkIsGen(e))];
+  const enemies = ctx.placeableEnemies.map(e => ldtkEnemyDef(ctx, e));
+  defs.entities = [...enemies, ...defs.entities.filter(e => !ldtkHasLegacyPrefix(e.identifier)
+    && !(e.uid >= ldtkEnemyUid(0) && e.uid < ldtkEnemyUid(256)))];
+
+  const backgroundAuto = defs.layers.find(l => l.identifier === LDTK_BACKGROUND_AUTO_LAYER)
+    ?? defs.layers.find(l => l.identifier === "BackgroundAuto");
+  if (backgroundAuto) backgroundAuto.identifier = LDTK_BACKGROUND_AUTO_LAYER;
   ldtkEnsureEnemyLayer(project);
 
-  for (const l of defs.layers) l.autoRuleGroups = l.autoRuleGroups.filter(g => !ldtkIsGen(g));
+  // Generated rule group UIDs encode the IntGrid value on that layer.
+  for (const layer of defs.layers) {
+    const generatedValues = new Set();
+    layer.autoRuleGroups = layer.autoRuleGroups.filter(group => {
+      const setId = group.uid - ldtkGroupUid(0);
+      if (setId >= 0 && setId < 256) {
+        generatedValues.add(setId + 1);
+        return false;
+      }
+      return !ldtkHasLegacyPrefix(group.name);
+    });
+    layer.intGridValues = layer.intGridValues.filter(v =>
+      !generatedValues.has(v.value) && !ldtkHasLegacyPrefix(v.identifier));
+  }
   const groups = ldtkLandformGroups(ctx.landforms);
   for (const name of [LDTK_LANDFORM_LAYER, LDTK_BACKGROUND_AUTO_LAYER]) {
     const sets = ctx.landforms.filter(set => set.layer === name);
@@ -439,9 +471,20 @@ function ldtkApplyGenerated(project, ctx) {
     layer.autoRuleGroups = [...sets.map(set => groups[set.id]), ...layer.autoRuleGroups];
     layer.intGridValues = [
       ...sets.map(set => ({
-        value: set.id + 1, identifier: "gen_" + set.name, color: ldtkLandformColor(set.id), tile: null, groupUid: 0 })),
-      ...layer.intGridValues.filter(v => !String(v.identifier).startsWith("gen_")),
+        value: set.id + 1, identifier: groups[set.id].name, color: ldtkLandformColor(set.id), tile: null, groupUid: 0 })),
+      ...layer.intGridValues,
     ];
+  }
+
+  const enemyNames = new Map(enemies.map(e => [e.uid, e.identifier]));
+  for (const level of [...project.levels, ...project.worlds.flatMap(w => w.levels)]) {
+    for (const layer of level.layerInstances) {
+      if (layer.layerDefUid === backgroundAuto?.uid) layer.__identifier = backgroundAuto.identifier;
+      for (const entity of layer.entityInstances) {
+        const name = enemyNames.get(entity.defUid);
+        if (name) entity.__identifier = name;
+      }
+    }
   }
   return project;
 }
@@ -460,7 +503,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     LDTK_VERSION, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_BACKGROUND_AUTO_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
     LDTK_PLACEABLE_ENEMIES, ldtkFieldDef, ldtkEntityDef, ldtkLayerDef, ldtkLayerInstance,
-    ldtkTilesetUid, ldtkEnumUid, ldtkGroupUid, ldtkRuleUid,
+    ldtkTilesetUid, ldtkEnumUid, ldtkGroupUid, ldtkRuleUid, ldtkEnemyUid,
     ldtkParseEnemies, ldtkBuildContext, ldtkRenderTileset, ldtkRenderObjects,
     ldtkMinimizeMasks, ldtkApplyGenerated, ldtkSerialize,
   };
