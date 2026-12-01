@@ -941,12 +941,13 @@ function emitPlayerFrames(a, tables) {
 }
 
 function emitPlayerBanks(a, defines, { references, first, livesFrame }, metasprites) {
-  const pages = new Set(["CHR_BIGMARIO", "CHR_MARIOACTION", "CHR_SMALLMARIO", "CHR_SMALLFIRE"].map(name => defines[name]));
+  const start = defines.CHR_BIGMARIO;
+  const end = start + defines.LUIGI_BANK_OFFSET;
   const banks = Array(Math.max(...references.keys()) - first + 1).fill(0xff);
   for (const [id, path] of references) {
     const slot = metasprites.slots[id];
     const bank = typeof slot.bank === "string" ? defines[slot.bank] : slot.bank;
-    if (bank === undefined || !pages.has(bank)) {
+    if (!Number.isInteger(bank) || bank < start || bank >= end) {
       throw new Error(`project_settings.json ${path}: ${slot.name} must use a player CHR page`);
     }
     banks[id - first] = bank;

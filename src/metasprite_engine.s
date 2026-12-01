@@ -172,17 +172,22 @@ loadmetasprite:
     jsr MetaspriteRenderLoop
 .endif
 
-    ldy #0
-    ldx ObjectMetasprite,y
+    ldx ObjectMetasprite
     ; unless the player is currently flickering due to damage taken
     beq DoneDrawingPlayer
       ; Load the bank for the player if it changed
       lda PlayerBankTable,x
+      ldy CurrentPlayer
+      beq :+
+        clc
+        adc #LUIGI_BANK_OFFSET
+      :
       cmp PlayerChrBank
       beq :+
         sta PlayerChrBank
         inc ReloadCHRBank
       :
+      ldy #0
       jsr DrawMetasprite
   DoneDrawingPlayer:
     

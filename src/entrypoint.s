@@ -103,7 +103,6 @@ _COMMON_DEFINE_SEGMENTS = 1
 .incbin "chr/bg_common.chr"
 .incbin "chr/bg_castle.chr"
 
-.incbin "chr/sprites_mario.chr"
 .incbin "chr/sprites_misc.chr"
 
 ; 1kb pages: CHR_SPR_ENEMY, CHR_SPR_ENEMY+1, CHR_SPR_EXTRA
@@ -112,6 +111,19 @@ _COMMON_DEFINE_SEGMENTS = 1
 .incbin "chr/sprites_mouse.chr"
 
 .incbin "chr/sprites_castle.chr"
+
+; Mario's sheets followed by Luigi's sheets in the same order.
+.macro PlayerChrSheet path
+  .local Start
+Start:
+  .incbin path
+  .assert * - Start = $1000, error, "Player CHR sheets must be 4 KB"
+.endmacro
+
+PlayerChrSheet "chr/sprites_mario.chr"
+PlayerChrSheet "chr/sprites_mario_extra.chr"
+PlayerChrSheet "chr/sprites_luigi.chr"
+PlayerChrSheet "chr/sprites_luigi_extra.chr"
 
 .pushseg
 .segment "TITLE"
