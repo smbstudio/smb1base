@@ -16,7 +16,7 @@ mod for Mario!
   or just run `build.sh` or `build.bat` which do the same thing. The ROM is written to `build/smb1base.nes`
 
 - Flexible feature set (check out `project_settings.json` for all available options!)
-  - On Windows x64, open [SMB Prop Edit.exe](tools/Windows/SMB%20Prop%20Edit/SMB%20Prop%20Edit.exe) to edit the settings.
+  - On Windows, open [smb-prop-edit.exe](smb-prop-edit.exe) from the project root to edit the settings.
     See the [editor build instructions](tools/smb-prop-edit/README.md#building-release-apps) for macOS and Linux.
 
 - Multiple optional audio engines available to allow importing songs from modern tools like Famitracker or Famistudio

@@ -6,6 +6,7 @@ config=neutralino.config.json
 binary=$(jq -er '.cli.binaryName' "$config")
 version=$(jq -er '.version' "$config")
 app_name=$(jq -er '.buildScript.mac.appName' "$config")
+display_name=$(jq -er '.applicationName' "$config")
 bundle_name=$(jq -er '.buildScript.mac.appBundleName' "$config")
 identifier=$(jq -er '.buildScript.mac.appIdentifier' "$config")
 minimum_os=$(jq -er '.buildScript.mac.minimumOS' "$config")
@@ -23,7 +24,7 @@ while IFS= read -r arch; do
     chmod 755 "$destination/Contents/MacOS/main"
 
     plist="$destination/Contents/Info.plist"
-    sed -e "s/{APP_NAME}/$app_name/g" \
+    sed -e "s/{APP_NAME}/$display_name/g" \
         -e "s/{APP_BUNDLE}/$bundle_name/g" \
         -e "s/{APP_ID}/$identifier/g" \
         -e "s/{APP_VERSION}/$version/g" \
