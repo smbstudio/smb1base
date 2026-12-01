@@ -238,7 +238,7 @@ function playerAnimations() {
       playerFramePicker(actions, "death")) : null,
     playerActionRow("lives_screen", playerSequencePreview([lives_screen], () => lives_screen),
       playerFramePicker(animation, "lives_screen")),
-    section("player.timing", "Timing", () => el("div", { className: "object" }, ...timingRows)),
+    section("player.timing", "Timing", () => el("div", { className: "object" }, ...timingRows), false),
     card(animation.grow, "Grow / shrink", () => el("div", {},
       el("label", { className: "item player-controls" }, "Frames per pattern step ",
         durationInFrames(field(size_change_step, timing, "size_change_step"))),
