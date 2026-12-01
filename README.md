@@ -40,8 +40,6 @@ mod for Mario!
   - Inline error reporting (error squigglies you can hover to see whats wrong)
   - Automatic compile on save
 
-### How to use
-
 ### Features I want to have someday
 
 - Sooner than later

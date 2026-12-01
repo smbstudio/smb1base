@@ -18,7 +18,7 @@ function createHistory(root, limit = 200) {
       if (Array.isArray(node)) {
         node.splice(0, node.length, ...copy);
       } else {
-        // Clearing first keeps the original key order, which matters when saving
+        // Match the snapshot's key order for change detection.
         for (const key of Object.keys(node)) delete node[key];
         Object.assign(node, copy);
       }

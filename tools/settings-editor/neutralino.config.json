@@ -14,6 +14,7 @@
     "app.exit",
     "filesystem.readFile",
     "filesystem.readBinaryFile",
+    "filesystem.getStats",
     "filesystem.writeFile",
     "filesystem.getAbsolutePath",
     "os.showMessageBox"

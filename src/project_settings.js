@@ -3,9 +3,7 @@
  * that everything should use. The purpose is to centralize parsing the project options
  * into the same place.
  */
-function generateSettings(a, settingsText, animationDefaultsText) {
-  const settings = JSON.parse(settingsText);
-
+function generateSettings(a, settings) {
   const fail = (path, message) => { throw new Error(`project_settings.json ${path}: ${message}`); };
   const object = (value, path) => {
     if (value === null || typeof value !== "object" || Array.isArray(value)) fail(path, "expected an object");
@@ -37,7 +35,6 @@ function generateSettings(a, settingsText, animationDefaultsText) {
 
   if (settings.version !== 1) fail("version", "only version 1 is supported");
 
-  migratePlayerAnimation(settings, animationDefaultsText === undefined ? undefined : JSON.parse(animationDefaultsText));
   const options = generateBuildOptions(a, settings.build);
 
   // Worlds and levels are 1 based in the file and 0 based in game (World1 = 0)
@@ -805,28 +802,6 @@ function emitObjectFrames(a, objects, metasprites) {
 const PLAYER_ACTIONS = ["standing", "walking", "skidding", "jumping", "crouching", "falling", "swimming", "climbing"];
 const ANIMATED_PLAYER_ACTIONS = new Set(["walking", "falling", "swimming", "climbing"]);
 const PLAYER_ANIM_FLAGS = { HAS_HOLD: 1, HAS_THROW: 2, BOUNCE: 4 };
-
-function migratePlayerAnimation(settings, defaults) {
-  const general = settings.build?.general;
-  const backAndForth = general?.back_and_forth_player_animation;
-  if (backAndForth !== undefined && typeof backAndForth !== "boolean") {
-    throw new Error("project_settings.json build.general.back_and_forth_player_animation: expected true or false");
-  }
-  if (settings.player && settings.player.animation === undefined && defaults !== undefined) {
-    settings.player.animation = JSON.parse(JSON.stringify(defaults));
-  }
-  if (backAndForth) {
-    for (const size of ["big", "small"]) {
-      for (const name of ["walking", "swimming", "climbing"]) {
-        const action = settings.player?.animation?.[size]?.[name];
-        if (action && typeof action === "object" && !Array.isArray(action)) {
-          action.mode = "bounce";
-        }
-      }
-    }
-  }
-  if (general && backAndForth !== undefined) delete general.back_and_forth_player_animation;
-}
 
 function generatePlayerFrames(a, animation, metasprites, { fail, object, array, int, byte }) {
   const path = "player.animation";
