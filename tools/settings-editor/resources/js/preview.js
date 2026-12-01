@@ -3,9 +3,10 @@
 
 const CHR_FILES = [
   "bg_common", "bg_water", "bg_ground", "bg_underground", "bg_castle",
-  "sprites_mario", "sprites_mario_extra", "sprites_misc", "sprites_enemies", "sprites_castle", "sprites_mouse",
+  "sprites_mario", "sprites_mario_extra", "sprites_luigi", "sprites_luigi_extra",
+  "sprites_misc", "sprites_enemies", "sprites_castle", "sprites_mouse",
 ];
-// The preview uses Mario's file and 1 KB page for each player bank.
+// Each player bank has the same 1 KB page in both characters' sheets.
 const PLAYER_CHR_BANKS = {
   CHR_BIGMARIO:      { file: "sprites_mario", page: 0, label: "Big" },
   CHR_MARIOACTION:   { file: "sprites_mario", page: 1, label: "Action" },
@@ -19,6 +20,7 @@ const PLAYER_CHR_BANKS = {
 
 let gfx;                 // functions shared with the LDtk generator
 let chr = {};
+let chrBankDefines;
 let previewArea = "ground";
 let previewOverride = "";
 
@@ -33,10 +35,32 @@ const OVERRIDES = {
   bowser: { label: "Bowser", sprite: ["bowser", 1] },
 };
 
-function loadGraphics(chrToolsSource, ldtkSource, files) {
+function loadGraphics(chrToolsSource, ldtkSource) {
   gfx = new Function(chrToolsSource + "\n" + ldtkSource +
     "\nreturn { rgb: LDTK_NES_RGB, decode: decodeTile, sprites: ldtkObjectSprites, flipH: SPR_FLIP_H, flipV: SPR_FLIP_V,\n      name: ldtkMetaspriteName, objectFrame: ldtkObjectFrame };")();
-  chr = files;
+}
+
+// Read the sequential CHR assignments so numeric bank references use the same layout as the ROM.
+function readChrBankDefines(source) {
+  const defines = Object.create(null);
+  for (const [, name, expression] of source.matchAll(/^(CHR_\w+|LUIGI_BANK_OFFSET)\s*=\s*([^;\r\n]+)/gm)) {
+    let total = 0;
+    let sign = 1;
+    for (const term of expression.trim().split(/\s*([+-])\s*/)) {
+      if (term === "+" || term === "-") {
+        sign = term === "+" ? 1 : -1;
+      } else {
+        const value = /^\$[\da-f]+$/i.test(term) ? hexValue(term) : /^\d+$/.test(term) ? Number(term) : defines[term];
+        if (!Number.isInteger(value)) throw new Error(`inc/constants.inc: cannot read CHR bank ${name}`);
+        total += sign * value;
+      }
+    }
+    defines[name] = total;
+  }
+  if ([...Object.keys(PLAYER_CHR_BANKS), "LUIGI_BANK_OFFSET"].some(name => !Number.isInteger(defines[name]))) {
+    throw new Error("inc/constants.inc: missing player CHR bank constants");
+  }
+  return defines;
 }
 
 const hexValue = s => parseInt(String(s).replace("$", ""), 16);
@@ -124,11 +148,16 @@ function metatileImage(m) {
 }
 
 // The CHR file and 1KB page within it mapped into a sprite window. chrSet is the "chr" of a metasprite.
-function spriteSource(vram, bank, chrSet) {
+function playerBankName(bank) {
+  if (Number.isInteger(bank)) return Object.keys(PLAYER_CHR_BANKS).find(name => chrBankDefines[name] === bank);
+  return Object.hasOwn(PLAYER_CHR_BANKS, bank) ? bank : undefined;
+}
+
+function spriteSource(vram, bank, chrSet, character = "mario") {
   if (vram === 0) {
     // Other objects sharing the player window preview with the boot bank.
-    const { file, page } = Object.hasOwn(PLAYER_CHR_BANKS, bank) ? PLAYER_CHR_BANKS[bank] : PLAYER_CHR_BANKS.CHR_SMALLMARIO;
-    return [file, page];
+    const { file, page } = PLAYER_CHR_BANKS[playerBankName(bank) ?? "CHR_SMALLMARIO"];
+    return [file.replace("mario", character), page];
   }
   const castle = chrSet === "castle" || chrSet === "castle_end";
   return [
@@ -143,17 +172,17 @@ function spriteSource(vram, bank, chrSet) {
   ][vram];
 }
 
-function spritePage(vram, bank, chrSet) {
-  const [file, page] = spriteSource(vram, bank, chrSet);
+function spritePage(vram, bank, chrSet, character) {
+  const [file, page] = spriteSource(vram, bank, chrSet, character);
   return chr[file].subarray(page * 0x400, (page + 1) * 0x400);
 }
 
 // Draws an 8x16 sprite: the even tile on top, a vertical flip swaps the halves too
-function drawSprite(image, page, sprite, x, y) {
+function drawSprite(image, page, sprite, x, y, palettes = currentColors().sprite_palettes) {
   const flipH = !!(sprite.attr & gfx.flipH), flipV = !!(sprite.attr & gfx.flipV);
   const halves = [sprite.tile & 0x3e, (sprite.tile & 0x3e) + 1];
   if (flipV) halves.reverse();
-  const palette = currentColors().sprite_palettes[sprite.palette];
+  const palette = palettes[sprite.palette];
   halves.forEach((t, half) => drawTile(image, page.subarray(t * 16, t * 16 + 16), palette, x, y + half * 8, flipH, flipV));
 }
 
@@ -164,20 +193,66 @@ const chrSetOf = entry => entry.chr ?? data.object_defaults[entry.object]?.chr ?
 
 const bankOf = entry => entry.bank ?? data.object_defaults[entry.object]?.bank;
 
-// object is the entry of "objects" to draw it as, if any
-function metaspriteImage(name, object) {
-  let entry = data.metasprites.find(m => metaspriteName(m) === name);
+function originalMetasprite(entry) {
+  const seen = new Set();
   while (entry?.duplicate) {
-    const original = entry.duplicate;
-    entry = data.metasprites.find(m => metaspriteName(m) === original);
+    if (seen.has(entry)) return undefined;
+    seen.add(entry);
+    entry = data.metasprites.find(m => metaspriteName(m) === entry.duplicate);
   }
-  if (!entry || !entry.sprites) return blank(16, 16);
-  const sprites = gfx.sprites(data, { preview: name, palette: object?.palette });
-  const left = Math.min(...sprites.map(s => s.x)), top = Math.min(...sprites.map(s => s.y));
-  const image = blank(Math.max(...sprites.map(s => s.x)) + 8 - left, Math.max(...sprites.map(s => s.y)) + 16 - top);
-  const bank = bankOf(entry);
-  const chrSet = chrSetOf(entry);
-  for (const s of sprites) drawSprite(image, spritePage(s.vram, bank, chrSet), s, s.x - left, s.y - top);
+  return entry;
+}
+
+function isPlayerMetasprite(entry) {
+  const original = originalMetasprite(entry);
+  if (!original?.sprites?.length || needsMouse(original) || playerBankName(bankOf(original)) === undefined) return false;
+  const vram = original.vram ?? data.object_defaults[original.object]?.vram ?? 0;
+  return original.sprites.every(s => (s.vram ?? vram) === 0);
+}
+
+function metaspriteArt(name, object) {
+  const entry = originalMetasprite(data.metasprites.find(m => metaspriteName(m) === name));
+  return { entry, sprites: entry?.sprites?.length ? gfx.sprites(data, { preview: name, palette: object?.palette }) : [] };
+}
+
+function spriteBounds(sprites) {
+  return {
+    left: Math.min(...sprites.map(s => s.x)), top: Math.min(...sprites.map(s => s.y)),
+    right: Math.max(...sprites.map(s => s.x + 8)), bottom: Math.max(...sprites.map(s => s.y + 16)),
+  };
+}
+
+function playerPreviewPalettes(look) {
+  const palettes = currentColors().sprite_palettes.slice();
+  palettes[0] = data.palettes.player[look.palette];
+  return palettes;
+}
+
+function renderMetasprite({ entry, sprites }, bounds, look) {
+  const { left, top, right, bottom } = bounds;
+  const image = blank(right - left, bottom - top);
+  if (!sprites.length) return image;
+  const palettes = look ? playerPreviewPalettes(look) : currentColors().sprite_palettes;
+  for (const s of sprites) {
+    const page = spritePage(s.vram, bankOf(entry), chrSetOf(entry), look?.character);
+    drawSprite(image, page, s, s.x - left, s.y - top, palettes);
+  }
+  return image;
+}
+
+// object is the entry of "objects" to draw it as, if any
+function metaspriteImage(name, object, look) {
+  const art = metaspriteArt(name, object);
+  return art.sprites.length ? renderMetasprite(art, spriteBounds(art.sprites), look) : blank(16, 16);
+}
+
+function playerPageImage(bank, character) {
+  const image = blank(64, 64);
+  const page = spritePage(0, bank, undefined, character);
+  const palettes = playerPreviewPalettes({ palette: character });
+  for (let i = 0; i < 32; i++) {
+    drawSprite(image, page, { tile: 2 * i, palette: 0, attr: 0 }, (i % 8) * 8, (i >> 3) * 16, palettes);
+  }
   return image;
 }
 
@@ -185,11 +260,7 @@ function metaspriteImage(name, object) {
 // {x, y, w, h} from that position outlined
 function bboxImage(object, box) {
   const name = object && gfx.objectFrame(object);
-  let entry = name && data.metasprites.find(m => metaspriteName(m) === name);
-  while (entry?.duplicate) {
-    const original = entry.duplicate;
-    entry = data.metasprites.find(m => metaspriteName(m) === original);
-  }
+  const entry = originalMetasprite(name && data.metasprites.find(m => metaspriteName(m) === name));
   // gfx.sprites places sprites from the entity box top, which is 8 pixels below the object position
   const sprites = entry?.sprites ? gfx.sprites(data, { preview: name, palette: object.palette }).map(s => ({ ...s, y: s.y + 8 })) : [];
   const left = Math.min(0, box.x, ...sprites.map(s => s.x)), top = Math.min(0, box.y, ...sprites.map(s => s.y));

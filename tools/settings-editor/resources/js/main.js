@@ -43,12 +43,15 @@ function buildErrors(json) {
   const log = console.log;
   console.log = () => {};
   try {
-    new Function(loaderSource + "\nreturn generateSettings;")()({ assign() {} }, json, playerAnimationDefaults);
+    const assembler = { assign() {}, label() {}, byte() {} };
+    new Function(loaderSource + "\nreturn generateSettings;")()(assembler, json, playerAnimationDefaults);
+    // Bank validation runs when the build emits the table, after the CHR constants are available.
+    globalThis.settingsTables.playerBanks(assembler, chrBankDefines);
     const buildSets = new Function(landformSource + "\nreturn landformBuildSets;")();
     buildSets(data.landforms, new Set(data.metatiles.map(m => m.id)));
     return [];
   } catch (e) {
-    return [{ path: [], message: e.message }];
+    return [{ path: e.message.startsWith("project_settings.json player.animation") ? ["player"] : [], message: e.message }];
   } finally {
     console.log = log;
   }
@@ -64,7 +67,8 @@ function check() {
   if (!errors.length) errors = buildErrors(JSON.stringify(data));
   $("errors").replaceChildren(...errors.slice(0, 50).map(e => {
     const where = e.path.join(" > ");
-    return el("li", { textContent: where ? `${where}: ${e.message}` : e.message, onclick: () => e.path.length && showTab(tabOf(e.path)) });
+    return el("li", { textContent: where && !e.message.startsWith(FILE) ? `${where}: ${e.message}` : e.message,
+      onclick: () => e.path.length && showTab(tabOf(e.path)) });
   }));
   for (const tab of $("tabs").children) tab.classList.toggle("bad", errors.some(e => tabOf(e.path) === tab.dataset.key));
   repaint();
@@ -223,13 +227,13 @@ function pickBgTile(anchor, metatile, key) {
 }
 
 // Chooses a metasprite by its picture, drawn as object would show it
-function pickMetasprite(anchor, current, entries, object, pick) {
+function pickMetasprite(anchor, current, entries, object, pick, look) {
   $("picker")?.remove();
   const grid = el("div", { className: "sprites-grid" });
   const choices = entries.filter(m => (m.sprites || m.duplicate) && !needsMouse(m)).map(m => {
     const name = metaspriteName(m);
     const choice = button("", () => { $("picker").remove(); pick(name); }, { className: "sprite-choice", title: spriteLabel(name) });
-    choice.append(preview(2, () => metaspriteImage(name, object)), el("span", { textContent: spriteLabel(name) }));
+    choice.append(preview(2, () => metaspriteImage(name, object, look)), el("span", { textContent: spriteLabel(name) }));
     if (name === current) choice.classList.add("current");
     return choice;
   });
@@ -302,9 +306,13 @@ function field(rawSchema, parent, key) {
     const object = currentTab === "objects"
       ? data.objects.find(o => o === parent || Object.values(o.states ?? {}).some(s => s.frames === parent)) : undefined;
     // A duplicate can only reuse a metasprite earlier in the list
-    const choices = () => key === "duplicate" ? data.metasprites.slice(0, data.metasprites.indexOf(entry)) : data.metasprites;
-    return tileButton(value ? spriteLabel(value) : "Choose", () => metaspriteImage(parent[key], object),
-      anchor => pickMetasprite(anchor, parent[key], choices(), object, name => setAndRedraw(name)), "Choose metasprite");
+    const look = currentTab === "player" ? playerPreviewLook() : undefined;
+    const choices = () => {
+      if (key === "duplicate") return data.metasprites.slice(0, data.metasprites.indexOf(entry));
+      return look ? data.metasprites.filter(isPlayerMetasprite) : data.metasprites;
+    };
+    return tileButton(value ? spriteLabel(value) : "Choose", () => metaspriteImage(parent[key], object, look),
+      anchor => pickMetasprite(anchor, parent[key], choices(), object, setAndRedraw, look), "Choose metasprite");
   }
   // Only the tabs with sprite palettes, those of metatiles are for the background
   if (["metasprites", "objects"].includes(currentTab) && (key === "palette" || key === "force_palette")) {
@@ -317,7 +325,7 @@ function field(rawSchema, parent, key) {
     return field(match, parent, key);
   }
   // Speeds and forces are shown as numbers (speeds signed), stored as the hex byte
-  if (s.format === "signed-speed" || s.format === "subpixel-force") {
+  if (["signed-speed", "unsigned-speed", "subpixel-force"].includes(s.format)) {
     const [min, max] = s.format === "signed-speed" ? [-128, 127] : [0, 255];
     const byte = parseInt(String(value).slice(1), 16);
     const input = el("input", { type: "number", min, max, value: Number.isNaN(byte) ? "" : min < 0 ? byte << 24 >> 24 : byte });
@@ -816,10 +824,12 @@ function metaspriteEditor() {
         button("Delete", () => { list.splice(i, 1); redraw(); }, { className: "small" }),
       ];
       const picture = scale => preview(scale, () => metaspriteImage(metaspriteName(entry)));
-      return card(entry, spriteLabel(entry.frame ?? name), () => {
+      const node = card(entry, spriteLabel(entry.frame ?? name), () => {
         spriteContext = entry;
         return el("div", {}, picture(5), objectEditor(formSchema(entry), entry));
       }, tools, picture(2));
+      node.dataset.metasprite = metaspriteName(entry);
+      return node;
     });
     const add = button("+ Add metasprite", () => {
       const value = { object: name, frame: "" };
@@ -896,17 +906,20 @@ function draw() {
   const groups = s.properties && Object.values(s.properties).every(p => resolve(p, schema).type === "object");
   if (currentTab === "metasprites") {
     body = metaspriteEditor();
+  } else if (currentTab === "player") {
+    const colors = resolve(schema.properties.palettes, schema).properties.player;
+    body = el("div", {},
+      section("player.physics", "Physics", () => field(s.properties.physics, data.player, "physics")),
+      section("player.palettes", "Palettes", () => el("div", {},
+        el("div", { className: "help", textContent: "These replace sprite palette 0. Fiery applies to both players." }),
+        field(colors, data.palettes, "player"))),
+      section("player.animations", "Animations", playerAnimations),
+      section("player.graphics", "Graphics", playerGraphics));
   } else if (groups) {
     body = el("div", {}, ...Object.entries(s.properties).map(([key, child]) =>
       section(currentTab + key, title(key), () => field(child, data[currentTab], key))));
   } else {
     body = field(schema.properties[currentTab], data, currentTab);
-  }
-  if (currentTab === "player") {
-    const colors = resolve(schema.properties.palettes, schema).properties.player;
-    body.append(section("player.palettes", "Palettes", () => el("div", {},
-      el("div", { className: "help", textContent: "These replace sprite palette 0. Fiery applies to both players." }),
-      field(colors, data.palettes, "player"))));
   }
   const help = s.description ? el("div", { className: "help", textContent: s.description }) : null;
   main.replaceChildren(el("h2", { textContent: title(currentTab) }), ...(help ? [help] : []), body);
@@ -934,6 +947,23 @@ function travel(direction) {
 // ---- Files ----
 
 const read = name => Neutralino.filesystem.readFile(`${dir}/${name}`);
+let chrReload;
+
+function reloadChr() {
+  chrReload ??= (async () => {
+    const results = await Promise.allSettled(CHR_FILES.map(async name =>
+      new Uint8Array(await Neutralino.filesystem.readBinaryFile(`${dir}/chr/${name}.chr`))));
+    const missing = [];
+    chr = Object.fromEntries(results.map((result, i) => {
+      const name = CHR_FILES[i];
+      if (result.status === "rejected") missing.push(name + ".chr");
+      return [name, result.status === "fulfilled" ? result.value : new Uint8Array(0)];
+    }));
+    $("missing").textContent = missing.length ? `Run js65 build to get previews (missing ${missing.join(", ")})` : "";
+    repaint();
+  })().finally(() => { chrReload = undefined; });
+  return chrReload;
+}
 
 // The editor may sit anywhere inside the repo, so search upwards for the settings
 async function findProject() {
@@ -957,19 +987,9 @@ async function load() {
     loaderSource = await read("src/project_settings.js");
     playerAnimationDefaults = await read("src/player_animation_defaults.json");
     landformSource = await read("src/gen/landform.js");
-    const missing = [];
-    const files = {};
-    for (const name of CHR_FILES) {
-      try {
-        files[name] = new Uint8Array(await Neutralino.filesystem.readBinaryFile(`${dir}/chr/${name}.chr`));
-      } catch {
-        // Previews of this file stay blank
-        files[name] = new Uint8Array(0);
-        missing.push(name + ".chr");
-      }
-    }
-    loadGraphics(await read("src/gen/chr_tools.js"), await read("src/gen/ldtk_gen.js"), files);
-    $("missing").textContent = missing.length ? `Run js65 build to get previews (missing ${missing.join(", ")})` : "";
+    chrBankDefines = readChrBankDefines(await read("inc/constants.inc"));
+    loadGraphics(await read("src/gen/chr_tools.js"), await read("src/gen/ldtk_gen.js"));
+    await reloadChr();
     data = JSON.parse(loaded);
     const migrate = new Function(loaderSource + "\nreturn migratePlayerAnimation;")();
     migrate(data, JSON.parse(playerAnimationDefaults));
@@ -1040,4 +1060,5 @@ document.addEventListener("keydown", e => {
 
 Neutralino.init();
 Neutralino.events.on("windowClose", quit);
+window.addEventListener("focus", () => { if (data) reloadChr(); });
 load();
