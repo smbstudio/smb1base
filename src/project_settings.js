@@ -812,13 +812,14 @@ function migratePlayerAnimation(settings, defaults) {
   if (backAndForth !== undefined && typeof backAndForth !== "boolean") {
     throw new Error("project_settings.json build.general.back_and_forth_player_animation: expected true or false");
   }
-  const needsDefaults = settings.player?.animation === undefined && defaults !== undefined;
-  if (needsDefaults && settings.player) settings.player.animation = JSON.parse(JSON.stringify(defaults));
+  if (settings.player && settings.player.animation === undefined && defaults !== undefined) {
+    settings.player.animation = JSON.parse(JSON.stringify(defaults));
+  }
   if (backAndForth) {
     for (const size of ["big", "small"]) {
       for (const name of ["walking", "swimming", "climbing"]) {
         const action = settings.player?.animation?.[size]?.[name];
-        if (action && typeof action === "object" && !Array.isArray(action) && (needsDefaults || action.mode === undefined)) {
+        if (action && typeof action === "object" && !Array.isArray(action)) {
           action.mode = "bounce";
         }
       }
@@ -852,7 +853,7 @@ function generatePlayerFrames(a, animation, metasprites, { fail, object, array, 
   const frameId = (name, framePath) => {
     const id = metasprites.ids.get(name);
     if (id === undefined) fail(framePath, `${JSON.stringify(name)} is not a metasprite`);
-    if (!metasprites.slots[id].playerVram) fail(framePath, `${name} must have sprites using vram 0`);
+    if (!metasprites.slots[id].playerVram) fail(framePath, `${name} must have sprites and use vram 0 for every sprite`);
     if (!references.has(id)) references.set(id, framePath);
     return id;
   };

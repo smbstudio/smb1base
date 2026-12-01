@@ -58,3 +58,13 @@ canvas.preview { image-rendering: pixelated; vertical-align: middle; flex: none;
 summary > canvas.preview, summary > .strip { margin-right: 10px; }
 .strip { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: flex-end; vertical-align: middle; }
 #missing { color: var(--bad); }
+.player-controls { margin-bottom: 8px; gap: 10px; }
+.player-duration > :is(input, select) { width: 64px; height: 28px; }
+.player-action { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.player-action-label { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.player-action-label canvas { max-width: 100%; object-fit: contain; object-position: left top; }
+.player-frames > .row { grid-template-columns: 96px minmax(0, 1fr); gap: 6px; }
+.player-pattern select { padding-inline: 3px; }
+.player-sheet h3 { font-size: 13px; margin: 12px 0 6px; }
+.player-bank { padding: 6px; border: 1px solid var(--line); border-radius: 5px; }
+.player-bank code { display: block; margin-bottom: 4px; }

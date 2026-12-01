@@ -223,6 +223,7 @@
     },
     "playerAnimSpeed": {
       "type": "string",
+      "format": "unsigned-speed",
       "pattern": "^\\$[0-9A-Fa-f]{2}$"
     },
     "playerAnimDelay": {
@@ -851,6 +852,7 @@
           "properties": {
             "timing": {
               "type": "object",
+              "format": "compact",
               "additionalProperties": false,
               "required": ["run_min_speed", "fast_min_speed", "run", "fast", "walk", "climb_up", "climb_down", "swim_kick_bit", "size_change_step"],
               "properties": {
