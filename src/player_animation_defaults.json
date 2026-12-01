@@ -1,0 +1,62 @@
+{
+  "timing": {
+    "run_min_speed": "$1C",
+    "fast_min_speed": "$0E",
+    "run": 2,
+    "fast": 4,
+    "walk": 7,
+    "climb_up": 8,
+    "climb_down": 4,
+    "swim_kick_bit": 4,
+    "size_change_step": 4
+  },
+  "big": {
+    "standing": {"frames": ["BIG_MARIO_STANDING"], "throw": ["FIRE_MARIO_STANDING"]},
+    "walking": {
+      "frames": ["BIG_MARIO_WALKING_1", "BIG_MARIO_WALKING_2", "BIG_MARIO_WALKING_3"],
+      "throw": ["FIRE_MARIO_WALKING_1", "FIRE_MARIO_WALKING_2", "FIRE_MARIO_WALKING_3"],
+      "mode": "loop"
+    },
+    "skidding": {"frames": ["BIG_MARIO_SKIDDING"], "throw": ["FIRE_MARIO_SKIDDING"]},
+    "jumping": {"frames": ["BIG_MARIO_JUMPING"], "throw": ["FIRE_MARIO_JUMPING"]},
+    "crouching": {"frames": ["BIG_MARIO_CROUCHING"], "throw": ["FIRE_MARIO_CROUCHING"]},
+    "falling": null,
+    "swimming": {
+      "frames": ["BIG_MARIO_SWIMMING_1_KICK", "BIG_MARIO_SWIMMING_2_KICK", "BIG_MARIO_SWIMMING_3_KICK"],
+      "hold": ["BIG_MARIO_SWIMMING_1_HOLD", "BIG_MARIO_SWIMMING_2_HOLD", "BIG_MARIO_SWIMMING_3_HOLD"],
+      "throw": ["FIRE_MARIO_SWIMMING_1_KICK", "FIRE_MARIO_SWIMMING_2_KICK", "FIRE_MARIO_SWIMMING_3_KICK"],
+      "throw_hold": ["FIRE_MARIO_SWIMMING_1_HOLD", "FIRE_MARIO_SWIMMING_2_HOLD", "FIRE_MARIO_SWIMMING_3_HOLD"],
+      "mode": "loop"
+    },
+    "climbing": {"frames": ["BIG_MARIO_CLIMBING_1", "BIG_MARIO_CLIMBING_2"], "mode": "loop"},
+    "throw_still": ["FIRE_MARIO_SWIMMING_STILL_1", "FIRE_MARIO_SWIMMING_STILL_2"]
+  },
+  "small": {
+    "standing": {"frames": ["SMALL_MARIO_STANDING"], "throw": ["SMALL_FIRE_WALKING_1"]},
+    "walking": {
+      "frames": ["SMALL_MARIO_WALKING_1", "SMALL_MARIO_WALKING_2", "SMALL_MARIO_WALKING_3"],
+      "throw": ["SMALL_FIRE_WALKING_2", "SMALL_FIRE_WALKING_3", "SMALL_FIRE_SKIDDING"],
+      "mode": "loop"
+    },
+    "skidding": {"frames": ["SMALL_MARIO_SKIDDING"], "throw": ["SMALL_FIRE_JUMPING"]},
+    "jumping": {"frames": ["SMALL_MARIO_JUMPING"], "throw": ["SMALL_FIRE_SWIMMING_1_KICK"]},
+    "crouching": {"frames": ["SMALL_MARIO_DEATH"]},
+    "falling": null,
+    "swimming": {
+      "frames": ["SMALL_MARIO_SWIMMING_1_KICK", "SMALL_MARIO_SWIMMING_2_KICK", "SMALL_MARIO_SWIMMING_3_KICK"],
+      "hold": ["SMALL_MARIO_SWIMMING_1_HOLD", "SMALL_MARIO_SWIMMING_2_HOLD", "SMALL_MARIO_SWIMMING_3_HOLD"],
+      "throw": ["SMALL_FIRE_SWIMMING_2_KICK", "SMALL_FIRE_SWIMMING_3_KICK", "SMALL_FIRE_SWIMMING_1_HOLD"],
+      "throw_hold": ["SMALL_FIRE_SWIMMING_2_HOLD", "SMALL_FIRE_SWIMMING_3_HOLD", "SMALL_MARIO_CLIMBING_1"],
+      "mode": "loop"
+    },
+    "climbing": {"frames": ["SMALL_MARIO_CLIMBING_1", "SMALL_MARIO_CLIMBING_2"], "mode": "loop"},
+    "throw_still": ["SMALL_FIRE_SWIMMING_STILL_1", "SMALL_FIRE_SWIMMING_STILL_2"],
+    "death": "SMALL_MARIO_DEATH"
+  },
+  "grow": {
+    "frames": ["SMALL_MARIO_GROW_STANDING", "BIG_MARIO_GROW_INTERMEDIATE", "BIG_MARIO_GROW_STANDING"],
+    "pattern": [0, 1, 0, 1, 0, 1, 2, 0, 1, 2]
+  },
+  "shrink": {"frames": ["SMALL_MARIO_SWIMMING_1_KICK", "BIG_MARIO_SWIMMING_1_KICK"], "pattern": [0, 1, 0, 1, 0, 1, 0, 1, 0, 1]},
+  "lives_screen": "SMALL_MARIO_STANDING"
+}

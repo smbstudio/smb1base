@@ -123,6 +123,9 @@
 ;   Each sprite has a tile, a "$XX" hex string ($00-$3F), and may set "vram", "flip_h", "flip_v" and
 ;   "force_palette" (0-3). force_palette uses that palette instead of the one the object is drawn with in game.
 ;
+;   The player selects frames by name from player.animation. Its frames use vram 0 and a player CHR bank,
+;   and their IDs do not need to be consecutive. PlayerBankTable maps those frame IDs to their CHR banks.
+;
 ; Generated symbols: STATE_<draw method>_<state>, ObjectFrameStart, ObjectFrames, ObjectAnimMask, ObjectFrameFlip,
 ; ObjectFrameAttr and ATTR_<bit>, ObjectPalette,
 ; ObjectFlags, ObjectFlags2, ObjectFlags3 and OBJFLAG*_<flag>, StompPoints, DefeatPoints, DemoteTo,
@@ -133,11 +136,6 @@
 .jsbegin
 settingsTables.metasprites(a, defines);
 .jsend
-
-FIRE_MARIO_OFFSET = METASPRITE_FIRE_MARIO_STANDING - METASPRITE_BIG_MARIO_STANDING
-SWIMMING_ANIMATION_FRAME_COUNT = METASPRITE_BIG_MARIO_SWIMMING_1_HOLD - METASPRITE_BIG_MARIO_SWIMMING_1_KICK
-; Update this with the first and last metasprite if more are added before or after
-TOTAL_MARIO_METASPRITES = METASPRITE_SMALL_FIRE_SWIMMING_STILL_2 - METASPRITE_BIG_MARIO_STANDING + 1
 
 ; Extra sprite tiles that aren't using metasprites
 
@@ -162,8 +160,7 @@ VINE_TILE_2 = MetaspriteVramOffset($2a, SPRITE_BANK_3)
 FIREBALL_TILE1 = MetaspriteVramOffset($3c, SPRITE_BANK_0)
 FIREBALL_TILE2 = MetaspriteVramOffset($3e, SPRITE_BANK_0)
 
-PlayerBankTable = PlayerBankTableReal - METASPRITE_BIG_MARIO_STANDING
-PlayerBankTableReal:
-.repeat TOTAL_MARIO_METASPRITES, I
-  .byte .lobyte(.ident(.sprintf("METASPRITE_%d_BANK", I + METASPRITE_BIG_MARIO_STANDING)))
-.endrepeat
+.jsbegin
+settingsTables.playerBanks(a, defines);
+.jsend
+PlayerBankTable = PlayerBankTableReal - PLAYER_BANK_FIRST

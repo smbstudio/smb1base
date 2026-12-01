@@ -150,6 +150,86 @@
       "format": "metasprite-ref",
       "description": "An existing metasprite"
     },
+    "playerFrameList": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/metaspriteRef" }
+    },
+    "playerPose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames"],
+      "properties": {
+        "frames": { "$ref": "#/$defs/playerFrameList", "maxItems": 1 },
+        "throw": { "$ref": "#/$defs/playerFrameList", "maxItems": 1 }
+      }
+    },
+    "playerAnimationAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames"],
+      "properties": {
+        "frames": { "$ref": "#/$defs/playerFrameList" },
+        "throw": { "$ref": "#/$defs/playerFrameList" },
+        "mode": { "enum": ["loop", "bounce"], "default": "loop" }
+      }
+    },
+    "playerSwimAnimation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames"],
+      "properties": {
+        "frames": { "$ref": "#/$defs/playerFrameList" },
+        "throw": { "$ref": "#/$defs/playerFrameList" },
+        "hold": { "$ref": "#/$defs/playerFrameList" },
+        "throw_hold": { "$ref": "#/$defs/playerFrameList" },
+        "mode": { "enum": ["loop", "bounce"], "default": "loop" }
+      }
+    },
+    "playerAnimationSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["standing", "walking", "skidding", "jumping", "crouching", "falling", "swimming", "climbing", "throw_still"],
+      "properties": {
+        "standing": { "$ref": "#/$defs/playerPose" },
+        "walking": { "$ref": "#/$defs/playerAnimationAction" },
+        "skidding": { "$ref": "#/$defs/playerPose" },
+        "jumping": { "$ref": "#/$defs/playerPose" },
+        "crouching": { "$ref": "#/$defs/playerPose" },
+        "falling": {
+          "description": "Use null to freeze the current walking frame while falling",
+          "anyOf": [{ "$ref": "#/$defs/playerAnimationAction" }, { "type": "null" }]
+        },
+        "swimming": { "$ref": "#/$defs/playerSwimAnimation" },
+        "climbing": { "$ref": "#/$defs/playerAnimationAction" },
+        "throw_still": { "$ref": "#/$defs/playerFrameList", "minItems": 2, "maxItems": 2 },
+        "death": { "$ref": "#/$defs/metaspriteRef" }
+      }
+    },
+    "playerSizeChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frames", "pattern"],
+      "properties": {
+        "frames": { "$ref": "#/$defs/playerFrameList" },
+        "pattern": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 255,
+          "items": { "type": "integer", "minimum": 0, "maximum": 7 }
+        }
+      }
+    },
+    "playerAnimSpeed": {
+      "type": "string",
+      "pattern": "^\\$[0-9A-Fa-f]{2}$"
+    },
+    "playerAnimDelay": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255
+    },
     "chrBank": {
       "type": "string",
       "format": "chr-bank",
@@ -392,12 +472,6 @@
               "default": true,
               "description": "Enable PowerUps and Flags to spawn on slot others than the special slot (slot 6)"
             },
-            "back_and_forth_player_animation": {
-              "type": "boolean",
-              "title": "Back-and-forth player animation",
-              "default": false,
-              "description": "Play player animation cycles forwards then backwards (1, 2, 3, 2, 1) instead of looping (1, 2, 3, 1, 2, 3)"
-            },
             "level_format": {
               "type": "string",
               "default": "vanilla",
@@ -438,7 +512,6 @@
             "mapper",
             "smb2j_features",
             "multiple_powerups_on_screen",
-            "back_and_forth_player_animation",
             "level_format",
             "hud_position",
             "user_sram_size"
@@ -767,9 +840,41 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "physics"
+        "physics",
+        "animation"
       ],
       "properties": {
+        "animation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["timing", "big", "small", "grow", "shrink", "lives_screen"],
+          "properties": {
+            "timing": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["run_min_speed", "fast_min_speed", "run", "fast", "walk", "climb_up", "climb_down", "swim_kick_bit", "size_change_step"],
+              "properties": {
+                "run_min_speed": { "$ref": "#/$defs/playerAnimSpeed" },
+                "fast_min_speed": { "$ref": "#/$defs/playerAnimSpeed" },
+                "run": { "$ref": "#/$defs/playerAnimDelay" },
+                "fast": { "$ref": "#/$defs/playerAnimDelay" },
+                "walk": { "$ref": "#/$defs/playerAnimDelay" },
+                "climb_up": { "$ref": "#/$defs/playerAnimDelay" },
+                "climb_down": { "$ref": "#/$defs/playerAnimDelay" },
+                "swim_kick_bit": { "enum": [1, 2, 4, 8, 16, 32, 64, 128] },
+                "size_change_step": { "enum": [1, 2, 4, 8, 16, 32, 64, 128] }
+              }
+            },
+            "big": { "$ref": "#/$defs/playerAnimationSize" },
+            "small": {
+              "$ref": "#/$defs/playerAnimationSize",
+              "required": ["standing", "walking", "skidding", "jumping", "crouching", "falling", "swimming", "climbing", "throw_still", "death"]
+            },
+            "grow": { "$ref": "#/$defs/playerSizeChange" },
+            "shrink": { "$ref": "#/$defs/playerSizeChange" },
+            "lives_screen": { "$ref": "#/$defs/metaspriteRef" }
+          }
+        },
         "physics": {
           "type": "object",
           "format": "compact",
