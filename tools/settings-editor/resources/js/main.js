@@ -131,13 +131,13 @@ function vramSelect(value) {
   const sheets = v => v === 2 ? ["enemies", "castle"] : v === 3 ? ["enemies", "castle", "castle_end"] : [undefined];
   const choice = (v, b, c) => {
     const page = v === 0 && b === undefined ? "current player bank"
-      : (v === 0 ? (MARIO_BANK_LABELS[MARIO_BANKS.indexOf(b)] ?? b) + ", " : "") + pageName(v, b, c);
+      : (v === 0 ? (PLAYER_CHR_BANKS[b]?.label ?? b) + ", " : "") + pageName(v, b, c);
     return { vram: v, bank: b, chr: c, label: `vram ${v}: ${page}${v === 3 && c === "castle_end" ? " (after Bowser)" : ""}` };
   };
   const choices = vramSlots(vram).flatMap(v => v ? sheets(v).map(c => choice(v, undefined, c)) : [
     // Player objects always load a bank, others draw with whichever one is loaded
     ...(data.object_defaults[object]?.bank === undefined ? [choice(0)] : []),
-    ...MARIO_BANKS.map(b => choice(0, b)),
+    ...Object.keys(PLAYER_CHR_BANKS).map(b => choice(0, b)),
   ]);
   // The bank only matters for the player in window 0
   const matches = c => c.vram === vram && (vram !== 0 || c.bank === bank) && (c.chr === undefined || c.chr === chrSet);

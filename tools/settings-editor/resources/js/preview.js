@@ -3,11 +3,19 @@
 
 const CHR_FILES = [
   "bg_common", "bg_water", "bg_ground", "bg_underground", "bg_castle",
-  "sprites_mario", "sprites_misc", "sprites_enemies", "sprites_castle", "sprites_mouse",
+  "sprites_mario", "sprites_mario_extra", "sprites_misc", "sprites_enemies", "sprites_castle", "sprites_mouse",
 ];
-// Player CHR banks are consecutive 1KB pages of sprites_mario.chr
-const MARIO_BANKS = ["CHR_BIGMARIO", "CHR_MARIOACTION", "CHR_SMALLMARIO", "CHR_SMALLFIRE"];
-const MARIO_BANK_LABELS = ["Big", "Action", "Small", "Glitch"];   // same order
+// The preview uses Mario's file and 1 KB page for each player bank.
+const PLAYER_CHR_BANKS = {
+  CHR_BIGMARIO:      { file: "sprites_mario", page: 0, label: "Big" },
+  CHR_MARIOACTION:   { file: "sprites_mario", page: 1, label: "Action" },
+  CHR_SMALLMARIO:    { file: "sprites_mario", page: 2, label: "Small" },
+  CHR_SMALLFIRE:     { file: "sprites_mario", page: 3, label: "Glitch" },
+  CHR_PLAYER_EXTRA_1: { file: "sprites_mario_extra", page: 0, label: "Extra 1" },
+  CHR_PLAYER_EXTRA_2: { file: "sprites_mario_extra", page: 1, label: "Extra 2" },
+  CHR_PLAYER_EXTRA_3: { file: "sprites_mario_extra", page: 2, label: "Extra 3" },
+  CHR_PLAYER_EXTRA_4: { file: "sprites_mario_extra", page: 3, label: "Extra 4" },
+};
 
 let gfx;                 // functions shared with the LDtk generator
 let chr = {};
@@ -117,10 +125,14 @@ function metatileImage(m) {
 
 // The CHR file and 1KB page within it mapped into a sprite window. chrSet is the "chr" of a metasprite.
 function spriteSource(vram, bank, chrSet) {
+  if (vram === 0) {
+    // Other objects sharing the player window preview with the boot bank.
+    const { file, page } = Object.hasOwn(PLAYER_CHR_BANKS, bank) ? PLAYER_CHR_BANKS[bank] : PLAYER_CHR_BANKS.CHR_SMALLMARIO;
+    return [file, page];
+  }
   const castle = chrSet === "castle" || chrSet === "castle_end";
   return [
-    // The player uses small mario at boot, which is also right for objects sharing the window
-    ["sprites_mario", MARIO_BANKS.includes(bank) ? MARIO_BANKS.indexOf(bank) : 2],
+    undefined,
     ["sprites_misc", 0],
     [castle ? "sprites_castle" : "sprites_enemies", 0],
     [castle ? "sprites_castle" : "sprites_enemies", chrSet === "castle_end" ? 2 : 1],

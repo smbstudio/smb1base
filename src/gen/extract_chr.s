@@ -12,6 +12,7 @@
 .segment "BG_UNDERGROUND"  :mem 0 :size $1000 :off 0 :out "chr/bg_underground.chr"
 .segment "BG_CASTLE"       :mem 0 :size $1000 :off 0 :out "chr/bg_castle.chr"
 .segment "SPRITES_MARIO"   :mem 0 :size $1000 :off 0 :out "chr/sprites_mario.chr"
+.segment "SPRITES_LUIGI"   :mem 0 :size $1000 :off 0 :out "chr/sprites_luigi.chr"
 .segment "SPRITES_MISC"    :mem 0 :size $1000 :off 0 :out "chr/sprites_misc.chr"
 .segment "SPRITES_ENEMIES" :mem 0 :size $1000 :off 0 :out "chr/sprites_enemies.chr"
 .segment "SPRITES_CASTLE"  :mem 0 :size $1000 :off 0 :out "chr/sprites_castle.chr"
@@ -26,6 +27,8 @@ function buildChr(romChr, map) {
   map.forEach((e, t) => out.set(buildTile(romChr, e), t * 16));
   return out;
 }
+
+CHR_MAP.sprites_luigi = CHR_MAP.sprites_mario;
 
 let romChr;
 for (const name of Object.keys(CHR_MAP)) {

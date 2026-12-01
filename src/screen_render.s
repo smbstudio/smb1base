@@ -189,6 +189,11 @@ NoReset:
   lda #PLAYER_LIVES_FRAME
   sta ObjectMetasprite
   lda #PLAYER_LIVES_BANK
+  ldy CurrentPlayer
+  beq :+
+    clc
+    adc #LUIGI_BANK_OFFSET
+  :
   sta PlayerChrBank
   inc ReloadCHRBank
   lda IntermediatePlayerData+0
