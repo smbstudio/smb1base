@@ -446,9 +446,15 @@ SetPESub: lda #$07                    ;set to run player entrance subroutine
 
 
 ;-------------------------------------------------------------------------------------
-.jsbegin
-settingsTables.playerFrames(a);
-.jsend
+PlayerFrames: settings_bytes PLAYER_FRAME_COUNT, "PLAYER_FRAME_%d"
+PlayerAnimStart: settings_bytes PLAYER_ANIM_COUNT, "PLAYER_ANIM_%d_START"
+PlayerAnimLength: settings_bytes PLAYER_ANIM_COUNT, "PLAYER_ANIM_%d_LENGTH"
+PlayerAnimFlags: settings_bytes PLAYER_ANIM_COUNT, "PLAYER_ANIM_%d_FLAGS"
+PlayerThrowStill: settings_bytes PLAYER_THROW_STILL_COUNT, "PLAYER_THROW_STILL_%d"
+PlayerGrowFrames: settings_bytes PLAYER_GROW_FRAME_COUNT, "PLAYER_GROW_FRAME_%d"
+PlayerGrowPattern: settings_bytes PLAYER_GROW_LENGTH, "PLAYER_GROW_PATTERN_%d"
+PlayerShrinkFrames: settings_bytes PLAYER_SHRINK_FRAME_COUNT, "PLAYER_SHRINK_FRAME_%d"
+PlayerShrinkPattern: settings_bytes PLAYER_SHRINK_LENGTH, "PLAYER_SHRINK_PATTERN_%d"
 
 .proc PlayerGfxHandler
   lda InjuryTimer             ;if player's injured invincibility timer

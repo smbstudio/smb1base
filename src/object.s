@@ -29,10 +29,8 @@ RunEnemyObjectsCore:
   ldx ObjectOffset  ;get offset for enemy object buffer
   lda Enemy_ID,x
   jsr JumpEngine
-  ; Generated from the object behaviors in project_settings.json
-.jsbegin
-settingsTables.objectRun(a);
-.jsend
+  ; OBJ_*_RUN from settings_constants.js
+  settings_jump_table OBJECT_RUN_COUNT, "OBJ_%d_RUN"
 
 ;-------------------------------------------------------------------------------------
 
@@ -174,7 +172,9 @@ NoHOffscr:
 
 
 ;-------------------------------------------------------------------------------------
-
+; Shared by bowser (OBJECT) and the hammer bro (OBJECT_EX)
+.pushseg
+.segment "LOWCODE"
 SpawnHammerObj:
   lda PseudoRandomBitReg+1 ;get pseudorandom bits from
   and #%00000111           ;second part of LSFR
@@ -205,6 +205,7 @@ NoHammer:
 HammerEnemyOfsData:
       .byte $04, $04, $04, $05, $05, $05
       .byte $06, $06, $06
+.popseg
 
 HammerXSpdData:
       .byte $10, $f0
@@ -227,7 +228,7 @@ WriteMetasprite:
     sta EnemyVerticalFlip,x
     jsr GetEnemyOffscreenBits
     ; jsr RelativeEnemyPosition
-    jsr MoveNormalEnemy
+    farcall MoveNormalEnemy
     jmp SprObjectOffscrChk
 Exit:
   rts
@@ -244,32 +245,41 @@ RunNormalEnemies:
           jsr EnemyGraphicsEngine
           ; jsr EnemyGfxHandler
           jsr GetEnemyBoundBox
+          farcall RunNormalEnemiesEx  ;the one bank switch for this object
+          jmp OffscreenBoundsCheck
+
+; Collision and movement read the per id tables in OBJECT_EX
+.pushseg
+.segment "OBJECT_EX"
+RunNormalEnemiesEx:
           jsr EnemyToBGCollisionDet
           jsr EnemiesCollision
           jsr PlayerEnemyCollision
           ldy TimerControl          ;if master timer control set, skip to last routine
           bne SkipMove
           jsr EnemyMovementSubs
-SkipMove: jmp OffscreenBoundsCheck
+SkipMove: rts
+
+; Bowser, his flame and cannon bullet bills collide from OBJECT
+PlayerEnemyCollisionFar:
+  jmp PlayerEnemyCollision
 
 EnemyMovementSubs:
       lda Enemy_ID,x
       jsr JumpEngine
-  ; Generated from the object behaviors in project_settings.json. The update routine of each behavior
-  ; with a run routine (RunNormalEnemies, RunLargePlatform)
-.jsbegin
-settingsTables.objectMovement(a);
-.jsend
+  ; Update routine of behaviors with a run routine (RunNormalEnemies, RunLargePlatform)
+  settings_jump_table OBJECT_ID_COUNT, "OBJ_%d_MOVEMENT"
+
+NoMoveCode:
+      rts
+.popseg
 
 ;--------------------------------
 
-NoMoveCode:
 NoRunCode:
       rts
 
-.jsbegin
-settingsTables.objectPalettes(a);
-.jsend
+ObjectPalette: settings_bytes OBJECT_ID_COUNT, "OBJ_%d_PALETTE"
 
 ;-------------------------------------------------------------------------------------
 ;$00 - page location of extended left boundary
@@ -364,6 +374,8 @@ ClHCol: lda #$00                  ;clear collision flag
 ExPHC:  rts
 
 
+.pushseg
+.segment "OBJECT_EX"
 ;--------------------------------
 ; Moves the normal enemies whose behavior picks a vertical and a horizontal mode (behaviors[].movement in
 ; project_settings.json), vertical first. Walkers (gravity) run MoveNormalEnemy instead, which does both.
@@ -614,6 +626,7 @@ ChkNearPlayer:
       lda #$00
       sta BlooperMoveCounter,x  ;otherwise nullify movement counter
       rts
+.popseg
 
 ;--------------------------------
 
@@ -622,7 +635,7 @@ RunBowserFlame:
   jsr GetEnemyOffscreenBits
   jsr RelativeEnemyPosition
   jsr GetEnemyBoundBox
-  jsr PlayerEnemyCollision
+  farcall PlayerEnemyCollisionFar
   jmp OffscreenBoundsCheck
 
 ;-------------------------------------------------------------------------------------
@@ -906,7 +919,7 @@ ProcessBowserHalf:
   lda #$0a
   sta Enemy_BoundBoxCtrl,x  ;set bounding box size control
   jsr GetEnemyBoundBox      ;get bounding box coordinates
-  jmp PlayerEnemyCollision  ;do player-to-enemy collision detection
+  farcall PlayerEnemyCollisionFar, jmp ;do player-to-enemy collision detection
 
 .proc ChooseBowserMetasprite
   ; 1 == drawing front. 2 == drawing rear
@@ -994,6 +1007,8 @@ ExFlmeD: rts                        ;leave
   jmp SetStateFrame
 .endproc
 
+.pushseg
+.segment "OBJECT_EX"
 ;--------------------------------
 ;$00 - used in HammerBroJumpCode as bitmask
 
@@ -1285,6 +1300,7 @@ MoveBulletBill:
 NotDefB: lda #$e8                   ;set bullet bill's horizontal speed
          sta Enemy_X_Speed,x        ;and move it accordingly (note: this bullet bill
          jmp MoveEnemyHorizontally  ;object occurs in frenzy object $17, not from cannons)
+.popseg
 
 ;-------------------------------------------------------------------------------------
 
@@ -1388,7 +1404,7 @@ BBFly:     jsr MoveEnemyHorizontally ;do sub to move bullet bill horizontally
 RunBBSubs: jsr GetEnemyOffscreenBits ;get offscreen information
            jsr RelativeEnemyPosition ;get relative coordinates
            jsr GetEnemyBoundBox      ;get bounding box coordinates
-           jsr PlayerEnemyCollision  ;handle player to enemy collisions
+           farcall PlayerEnemyCollisionFar ;handle player to enemy collisions
            ldy Enemy_ID,x            ;not run by RunNormalEnemies, so set the palette and draw here
            lda ObjectPalette,y
            sta Enemy_SprAttrib,x
@@ -1397,6 +1413,8 @@ RunBBSubs: jsr GetEnemyOffscreenBits ;get offscreen information
 KillBB:    jmp EraseEnemyObject      ;kill bullet bill and leave
 
 
+.pushseg
+.segment "OBJECT_EX"
 ;--------------------------------
 ;$02 - used to hold preset values
 ;$03 - used to hold enemy state
@@ -1520,6 +1538,7 @@ AddCCF: cmp #$08                   ;if result or two's compliment greater than e
         sta Enemy_Y_MoveForce,x
 BPGet:
         rts                        ;drawing it next frame), then leave
+.popseg
 
 ;-------------------------------------------------------------------------------------
 ;$00 - used to store downward movement force in FireballObjCore
@@ -1654,7 +1673,7 @@ RunFB:
   lda FBall_OffscreenBits      ;get fireball offscreen bits
   and #%11001100               ;mask out certain bits
   bne EraseFB                  ;if any bits still set, branch to kill fireball
-  jsr FireballEnemyCollision   ;do fireball to enemy collision detection and deal with collisions
+  farcall FireballEnemyCollision ;do fireball to enemy collision detection and deal with collisions
   jmp DrawFireball             ;draw fireball appropriately and leave
 EraseFB:
   lda #$00                     ;erase fireball state
@@ -1761,6 +1780,8 @@ KillFireBall:
 ;-------------------------------------------------------------------------------------
 ;$01 - enemy buffer offset
 
+.pushseg
+.segment "OBJECT_EX"
 .proc FireballEnemyCollision
   lda Fireball_State,x  ;check to see if fireball state is set at all
   beq ExitFBallEnemy    ;branch to leave if not
@@ -1828,6 +1849,7 @@ ExitFBallEnemy:
   ldx ObjectOffset                 ;get original fireball offset and leave
   rts
 .endproc
+.popseg
 
 ;--------------------------------
 
@@ -2381,6 +2403,8 @@ JumpspringStates:
   .byte STATE_JUMPSPRING_EXTENDED
 .endproc
 
+.pushseg
+.segment "OBJECT_EX"
 ;--------------------------------
 ;$00 - used to store horizontal difference between player and piranha plant
 
@@ -2440,6 +2464,7 @@ RiseFallPiranhaPlant:
 
 Exit:
       rts                         ;then leave
+.popseg
 
 ;--------------------------------
 
@@ -2450,7 +2475,7 @@ RunSmallPlatform:
       jsr SmallPlatformCollision
       jsr RelativeEnemyPosition
       jsr DrawSmallPlatform
-      jsr MoveSmallPlatform
+      farcall MoveSmallPlatform
       jmp OffscreenBoundsCheck
 
 
@@ -2463,7 +2488,7 @@ RunLargePlatform:
         jsr LargePlatformCollision
         lda TimerControl             ;if master timer control set,
         bne SkipPT                   ;skip subroutine tree
-        jsr EnemyMovementSubs        ;the platform's movement code
+        farcall EnemyMovementSubs    ;the platform's movement code
 SkipPT: jsr RelativeEnemyPosition
         jsr DrawLargePlatform
         jmp OffscreenBoundsCheck
@@ -2505,6 +2530,8 @@ ExLPC: ldx ObjectOffset             ;get enemy object buffer offset and leave
 
 ;--------------------------------
 
+.pushseg
+.segment "OBJECT_EX"
 ;-------------------------------------------------------------------------------------
 ;$00 - used to hold collision flag, Y movement force + 5 or low byte of name table for rope
 ;$01 - used to hold high byte of name table for rope
@@ -2935,7 +2962,7 @@ MoveRedPTroopa:
 MovePodoboo:
   lda EnemyIntervalTimer,x   ;check enemy timer
   bne PdbM                   ;branch to move enemy if not expired
-    farcall InitPodoboo        ;otherwise set up podoboo again
+    jsr InitPodoboo            ;otherwise set up podoboo again
     lda PseudoRandomBitReg+1,x ;get part of LSFR
     ora #%10000000             ;set d7
     sta Enemy_Y_MoveForce,x    ;store as movement force
@@ -2946,6 +2973,15 @@ MovePodoboo:
     sta Enemy_Y_Speed,x        ;set vertical speed to move podoboo upwards
 PdbM:
   jmp MoveJ_EnemyVertically  ;branch to impose gravity on podoboo
+
+PowerUpMoveStar:
+  jsr MoveJumpingEnemy
+  jmp EnemyJump
+
+PowerUpMoveShroom:
+  jsr MoveNormalEnemy
+  jmp EnemyToBGCollisionDet
+.popseg
 
 
 
@@ -2965,11 +3001,9 @@ PowerUpObjHandler:
          beq ShroomM                ;if 1-up mushroom, branch ahead to move it
          cmp #$02
          bne RunPUSubs              ;if not star, branch elsewhere to skip movement
-         jsr MoveJumpingEnemy       ;otherwise impose gravity on star power-up and make it jump
-         jsr EnemyJump              ;note that green paratroopa shares the same code here 
+         farcall PowerUpMoveStar    ;gravity and jump, shared with the green paratroopa
          jmp RunPUSubs              ;then jump to other power-up subroutines
-ShroomM: jsr MoveNormalEnemy        ;do sub to make mushrooms move
-         jsr EnemyToBGCollisionDet  ;deal with collisions
+ShroomM: farcall PowerUpMoveShroom  ;move, then deal with collisions
          jmp RunPUSubs              ;run the other subroutines
 
 GrowThePowerUp:
@@ -2996,9 +3030,13 @@ RunPUSubs: jsr RelativeEnemyPosition  ;get coordinates relative to screen
            jsr GetEnemyOffscreenBits  ;get offscreen bits
            jsr GetEnemyBoundBox       ;get bounding box coordinates
            jsr DrawPowerUp            ;draw the power-up object
-           jsr PlayerEnemyCollision   ;check for collision with player
+           jsr PlayerEnemyCollision   ;no bank switch: power-ups skip the OBJECT_EX tables
            jmp OffscreenBoundsCheck   ;check to see if it went offscreen
 ExitPUp:   rts ; TODO check this RTS can be removed                        ;and we're done
+
+.repeat OBJECT_RUN_COUNT, I
+  .assert I = PowerUpObject || .ident(.sprintf("OBJ_%d_RUN", I)) <> PowerUpObjHandler, error, "PowerUpObjHandler only runs the power-up id"
+.endrepeat
 
 
 ;-------------------------------------------------------------------------------------
@@ -3100,10 +3138,7 @@ InitEnemyRoutines:
     jsr InitEnemy
 : tya                          ;get identifier back and use as offset for jump engine
   jsr JumpEngine
-  ; Generated from the object behaviors in project_settings.json
-.jsbegin
-settingsTables.objectInit(a);
-.jsend
+  settings_jump_table OBJECT_INIT_COUNT, "OBJ_%d_INIT"
 
 ;--------------------------------
 ; Sets the "spawn" values of the object that has them. Y = id
@@ -3136,10 +3171,12 @@ InitEnemy:
 NoInitCode:
   rts
 
-  ; Generated from the object spawn values in project_settings.json
-.jsbegin
-settingsTables.objectSpawn(a);
-.jsend
+  ; Only ids up to the last with spawn values need the others
+SpawnCtrl:      settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_SPAWN_CTRL"
+SpawnBBox:      settings_bytes OBJECT_SPAWN_COUNT, "OBJ_%d_SPAWN_BBOX"
+SpawnState:     settings_bytes OBJECT_SPAWN_COUNT, "OBJ_%d_SPAWN_STATE"
+SpawnSpeed:     settings_bytes OBJECT_SPAWN_COUNT, "OBJ_%d_SPAWN_SPEED"
+SpawnSpeedHard: settings_bytes OBJECT_SPAWN_COUNT, "OBJ_%d_SPAWN_SPEED_HARD"
 
 ;--------------------------------
 
@@ -3433,7 +3470,7 @@ DifLoop:
     dex                        ;decrement X for each one
     bpl DifLoop                ;loop until all three are written
   ldx ObjectOffset           ;get enemy object buffer offset
-  farcall PlayerLakituDiff   ;move enemy, change direction, get value - difference
+  jsr PlayerLakituDiff   ;move enemy, change direction, get value - difference
   ldy Player_X_Speed         ;check player's horizontal speed
   cpy #$08
   bcs SetSpSpd               ;if moving faster than a certain amount, branch elsewhere

@@ -64,7 +64,7 @@ const LDTK_OBJECTS_TILESET_UID = 1000010;
 const LDTK_OBJECTS_TILESET_WIDTH = 256;
 const SPR_FLIP_H = 0x40, SPR_FLIP_V = 0x80;
 
-// The name references use, matching generateMetasprites: frame "Walking 1" of KOOPA is KOOPA_WALKING_1
+// The name references use, matching checkMetasprites: frame "Walking 1" of KOOPA is KOOPA_WALKING_1
 const ldtkMetaspriteName = m => m.frame === undefined ? m.object
   : `${m.object}_${m.frame.trim().toUpperCase().replace(/[\s_]+/g, "_")}`;
 

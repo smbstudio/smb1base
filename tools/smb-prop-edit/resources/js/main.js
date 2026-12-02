@@ -40,20 +40,21 @@ async function ask(heading, message) {
 
 // ---- Checking ----
 
-// Runs the same code the build uses, so anything it rejects is reported before saving
 function buildErrors(json) {
   const log = console.log;
   console.log = () => {};
   try {
-    const assembler = { assign() {}, label() {}, byte() {} };
-    new Function(loaderSource + "\nreturn generateSettings;")()(assembler, JSON.parse(json));
-    // Bank validation runs when the build emits the table, after the CHR constants are available.
-    globalThis.settingsTables.playerBanks(assembler, chrBankDefines);
+    const { checkSettings, checkPlayerBanks } = new Function(loaderSource + "\nreturn { checkSettings, checkPlayerBanks };")();
+    // The build checks banks in metasprite.s, where the CHR constants are known
+    checkPlayerBanks(checkSettings(JSON.parse(json)), chrBankDefines);
     const buildSets = new Function(landformSource + "\nreturn landformBuildSets;")();
     buildSets(data.landforms, new Set(data.metatiles.map(m => m.id)));
     return [];
   } catch (e) {
-    return [{ path: e.message.startsWith("project_settings.json player.animation") ? ["player"] : [], message: e.message }];
+    // "project_settings.json objects[3] (Goomba).spawn: ..." belongs to the objects tab
+    const [, key, child] = e.message.match(/^project_settings\.json ([a-z_]+)(?:\.([a-z_]+))?/) ?? [];
+    const tabs = [...$("tabs").children].map(tab => tab.dataset.key);
+    return [{ path: key && tabs.includes(tabOf([key, child])) ? [key, child] : [], message: e.message }];
   } finally {
     console.log = log;
   }
@@ -1011,7 +1012,10 @@ async function load() {
     const loadedDefaults = overrides.parseProjectSettings(loadedProject, await read("src/player_animation_defaults.json"));
     const loadedData = overrides.applySettingsOverrides(structuredClone(loadedDefaults), loadedUser);
     schema = JSON.parse(await read(SCHEMA_FILE));
-    loaderSource = await read("src/project_settings.js");
+    loaderSource = overridesSource;
+    for (const file of ["src/settings_reader.js", "src/settings_constants.js", "src/project_settings.js"]) {
+      loaderSource += "\n" + await read(file);
+    }
     landformSource = await read("src/gen/landform.js");
     chrBankDefines = readChrBankDefines(await read("inc/constants.inc"));
     loadGraphics(await read("src/gen/chr_tools.js"), await read("src/gen/ldtk_gen.js"));

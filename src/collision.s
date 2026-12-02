@@ -479,18 +479,24 @@ ExSFN:
 ;-------------------------------------------------------------------------------------
 ;$01 - used to hold enemy offset for second enemy
 
+; Only RunNormalEnemiesEx calls this, so it lives with the tables
+.pushseg
+.segment "OBJECT_EX"
 SetBitsMask:
       .byte %10000000, %01000000, %00100000, %00010000, %00001000, %00000100, %00000010
 
 ClearBitsMask:
       .byte %01111111, %10111111, %11011111, %11101111, %11110111, %11111011, %11111101
 
+ExEColl:
+      rts
+
 EnemiesCollision:
         lda FrameCounter            ;check counter for d0 set
         lsr
-        bcc ExSFN                   ;if d0 not set, leave
+        bcc ExEColl                 ;if d0 not set, leave
         lda AreaType
-        beq ExSFN                   ;if water area type, leave
+        beq ExEColl                 ;if water area type, leave
         lda Enemy_ID,x
         tay
         lda ObjectFlags,y           ;if not a normal enemy, branch to leave
@@ -624,6 +630,8 @@ MoveEOfs:
       tax
       jsr EnemyTurnAround      ;do the sub here using value from $01
       ldx ObjectOffset         ;then do it again using value from $08
+      jmp EnemyTurnAround
+.popseg
 
 EnemyTurnAround:
        ldy Enemy_ID,x           ;only walkers turn around (vanilla: id < $07, spiny
@@ -734,6 +742,9 @@ SideC:   jsr ImpedePlayerMove       ;deal with horizontal collision
 NoSideC: ldx ObjectOffset           ;return with enemy object buffer offset
          rts
 
+; Only FireballEnemyCollision (OBJECT_EX) calls this
+.pushseg
+.segment "OBJECT_EX"
 BowserIdentities:
   .byte Goomba
   .byte GreenKoopa
@@ -788,7 +799,7 @@ SetDBSte: sta Enemy_State,x          ;set defeated enemy state
           sta Square2SoundQueue      ;load bowser defeat sound
           ldx R1                     ;get enemy offset
           lda #$09                   ;award 5000 points to player for defeating bowser
-          bne EnemySmackScore        ;unconditional branch to award points
+          jmp EnemySmackScore        ;unconditional branch to award points
 
 ChkOtherEnemies:
       tay                       ;branch to leave if not a normal enemy, or if fireproof
@@ -796,6 +807,8 @@ ChkOtherEnemies:
       and #OBJFLAG_NORMAL|OBJFLAG_FIREPROOF
       cmp #OBJFLAG_NORMAL
       jne ExHCF
+      jmp ShellOrBlockDefeat
+.popseg
 
 ShellOrBlockDefeat:
       ldy Enemy_ID,x            ;check for despawn on defeat (piranha plant)
@@ -1931,10 +1944,7 @@ ChkUnderEnemy:
 
 ;this data added to relative coordinates of sprite objects
 ;stored in order: left edge, top edge, right edge, bottom edge
-;generated: the vanilla boxes, then the object spawn boxes in project_settings.json that aren't one of them
-.jsbegin
-settingsTables.boundBoxes(a);
-.jsend
+BoundBoxCtrlData: settings_bytes BOUND_BOX_BYTES, "BBOX_%d"
 
 GetFireballBoundBox:
       txa         ;add seven bytes to offset
@@ -2092,14 +2102,25 @@ MoveJumpingEnemy:
 ;-------------------------------------------------------------------------------------
 ; Per id OBJFLAG_* bits from the object behaviors in project_settings.json.
 ; In fixed PRG since it's read from collision, object and object init code
-.jsbegin
-settingsTables.objectFlags(a);
-.jsend
+ObjectFlags: settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_FLAGS"
 
-; ObjectFlags2, ObjectFlags3, StompPoints, DefeatPoints and DemoteTo, per id. In the fixed bank, which has room
+; Read by OBJECT enemy drawing and OffscreenBoundsCheck as well, so it stays fixed
 .pushseg
 .segment "FIXED"
-.jsbegin
-settingsTables.objectTables(a);
-.jsend
+ObjectFlags3:   settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_FLAGS3"
+
+; The readers of these run with OBJECT_EX mapped, see RunNormalEnemiesEx
+.segment "OBJECT_EX"
+ObjectFlags2:   settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_FLAGS2"
+StompPoints:    settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_STOMP_POINTS"
+DefeatPoints:   settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_DEFEAT_POINTS"
+DemoteTo:       settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_DEMOTE_TO"
+MoveVertical:   settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_V"
+MoveHorizontal: settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_H"
+MoveYForce:     settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_Y_FORCE"
+MoveYMax:       settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_Y_MAX"
+MoveYArg1:      settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_Y_ARG1"
+MoveYArg2:      settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_Y_ARG2"
+MoveYArg3:      settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_Y_ARG3"
+MoveXArg:       settings_bytes OBJECT_TABLE_COUNT, "OBJ_%d_MOVE_X_ARG"
 .popseg

@@ -1075,9 +1075,15 @@ SetVRAMCtrl: VramSelectSource VramSrcColumn ;upload the column list and leave
 ; Remapping IDs in level_vanilla.s could preserve compatibility with existing level editors.
 ; TODO: Page-align the tables to save a cycle on indexed reads.
 
-; Generated from project_settings.json by src/project_settings.js
+; Built from the MTILE_* constants, see src/settings_constants.js
+MTileTopLeft:  settings_bytes MTILE_COUNT, "MTILE_%d_TL"
+MTileBotLeft:  settings_bytes MTILE_COUNT, "MTILE_%d_BL"
+MTileTopRight: settings_bytes MTILE_COUNT, "MTILE_%d_TR"
+MTileBotRight: settings_bytes MTILE_COUNT, "MTILE_%d_BR"
+
+; Level loading and collision code need these in the fixed bank
 .pushseg
-.jsbegin
-settingsTables.metatiles(a);
-.jsend
+.segment "FIXED"
+MTileAttribute: settings_bytes MTILE_COUNT, "MTILE_%d_ATTR"
+MTileBehavior:  settings_bytes MTILE_COUNT, "MTILE_%d_BEHAVIOR"
 .popseg
