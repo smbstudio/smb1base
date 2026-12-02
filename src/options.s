@@ -1,12 +1,14 @@
 ;;;;;;;;;;;;;;;;;;;
 ; project_settings.json defaults are merged with optional user_settings.json overrides.
-; src/project_settings.js maps them to assembly constants, before anything else is included.
+; src/settings_constants.js maps them to assembly constants, before anything else is included.
 
 ; Declarations can't be inside an include guard
 .jsinput settingsFile, "project_settings.json"
 .jsinput userSettingsFiles, "user_settings.jso?"
 .jsinput playerAnimationDefaultsFile, "src/player_animation_defaults.json"
 .jsinclude "src/settings_overrides.js"
+.jsinclude "src/settings_reader.js"
+.jsinclude "src/settings_constants.js"
 .jsinclude "src/project_settings.js"
 .jsbegin
 const defaults = parseProjectSettings(settingsFile.text, playerAnimationDefaultsFile.text);

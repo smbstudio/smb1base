@@ -144,4 +144,19 @@ music_table s2,s3,s4,s5,s6,s7,s8,s9,sa,sb,sc,sd,se,sf
 .include .sprintf("%s/%s_%s.s", MUSIC_PATH, MUSIC_PROJECT_NAME, s1)
 .endmacro
 
+; Tables built from constants that src/settings_constants.js exports
+.macro settings_bytes count, fmt
+  .repeat count, I
+    .byte .ident(.sprintf(fmt, I))
+  .endrepeat
+.endmacro
+
+.macro settings_jump_table count, fmt
+  .repeat count, I
+    .addr .ident(.sprintf(fmt, I))
+    .assert .bank(.ident(.sprintf(fmt, I))) = .bank(*) || .bank(.ident(.sprintf(fmt, I))) = .bank(LOWCODE) || .bank(.ident(.sprintf(fmt, I))) = .bank(FIXED), error, .sprintf("%s must be in the same bank as its jump table", .sprintf(fmt, I))
+  .endrepeat
+.endmacro
+
+
 .endif ;__COMMON_INC

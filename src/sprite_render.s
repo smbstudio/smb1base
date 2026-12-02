@@ -251,10 +251,8 @@ PowerUpStates:
 RunEngine:
   lda Enemy_ID,x
   jsr JumpEngine
-  ; Generated from the object behaviors in project_settings.json (Noop for objects without a draw method)
-.jsbegin
-settingsTables.objectDraw(a);
-.jsend
+  ; Noop for objects without a draw method
+  settings_jump_table OBJECT_ID_COUNT, "OBJ_%d_DRAW"
 .endproc
 
 Noop:
@@ -263,10 +261,12 @@ Noop:
   nop
   rts
 
-; The metasprites each object draws its states with, see emitObjectFrames in src/project_settings.js
-.jsbegin
-settingsTables.objectFrames(a);
-.jsend
+; The metasprites each object draws its states with, see deriveObjectFrames in src/project_settings.js
+ObjectFrameStart: settings_bytes OBJECT_ID_COUNT, "OBJ_%d_FRAME_START"
+ObjectFrames: settings_bytes OBJ_FRAME_COUNT, "OBJ_FRAME_%d"
+ObjectAnimMask: settings_bytes OBJ_FRAME_COUNT, "OBJ_FRAME_ANIM_MASK_%d"
+ObjectFrameFlip: settings_bytes OBJ_FRAME_COUNT, "OBJ_FRAME_FLIP_%d"
+ObjectFrameAttr: settings_bytes OBJ_FRAME_COUNT, "OBJ_FRAME_ATTR_%d"
 
 ;-------------------------------------------------------------------------------------
 ; Draw methods pick a state (a STATE_* constant from the draw method's states in project_settings.json),
