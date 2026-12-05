@@ -131,3 +131,23 @@ TitleScreenData:
 .incbin "chr/raw/titlescreen.bin"
 .byte $00 ; add terminator byte in case the data editor didn't
 .popseg
+
+.segment "ENEMY_CHR_REPORT" :mem 0 :size $100000 :off 0 :out "build/enemy_chr_report.txt"
+.jsinput enemyChrEnemiesFile, "chr/sprites_enemies.chr"
+.jsinput enemyChrCastleFile, "chr/sprites_castle.chr"
+.jsinput enemyChrLevelFile, "src/level_vanilla.s"
+.jsinput enemyChrLevelCommonFile, "src/level_common.s"
+.jsinput enemyChrCommonFile, "src/common.s"
+.jsinput enemyChrPlayerFile, "src/player.s"
+.jsinput enemyChrCollisionFile, "src/collision.s"
+.jsinput enemyChrLdtkFiles, "levels/project.ldt?"
+.jsinclude "src/gen/vanilla_decode.js"
+.jsinclude "src/gen/enemy_chr.js"
+.jsinclude "src/project_settings.js"
+.jsbegin
+enemyChrBuildReport(a, settingsValues, settingsDerived, {
+  enemies: enemyChrEnemiesFile.bytes, castle: enemyChrCastleFile.bytes,
+  level: enemyChrLevelFile.text, levelCommon: enemyChrLevelCommonFile.text, common: enemyChrCommonFile.text,
+  player: enemyChrPlayerFile.text, collision: enemyChrCollisionFile.text, ldtk: enemyChrLdtkFiles[0]?.text,
+});
+.jsend
