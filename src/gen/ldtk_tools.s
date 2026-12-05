@@ -83,7 +83,7 @@ if (ctx.areas.join() !== TILESET_AREAS.join()) {
   throw new Error(`project_settings.json area_types must be ${TILESET_AREAS.join(", ")}: ` +
     "each one needs a tileset segment in src/gen/ldtk_tools.s");
 }
-const chr = [...["common", ...ctx.areas].map(name => "bg_" + name), "sprites_misc", "sprites_enemies", "sprites_castle"]
+const chr = [...["common", ...ctx.areas].map(name => "bg_" + name), "sprites_misc", "sprites_enemy_sheet"]
   .map(name => Array.from(chrBytes(name)));
 const code = [landformsource, chrtoolssource, ldtkgensource].map(f => f.text.replace(/\r/g, ""));
 const hash = hashText(JSON.stringify([ctx, chr, code]));
@@ -104,7 +104,7 @@ if (!upToDate) {
     emitBytes("TILESET_" + t.name.toUpperCase(), image);
   }
   emitBytes("TILESET_OBJECTS", ldtkRenderObjects(png, ctx,
-    { misc: chrBytes("sprites_misc"), enemies: chrBytes("sprites_enemies"), castle: chrBytes("sprites_castle") }));
+    { misc: chrBytes("sprites_misc"), sheet: chrBytes("sprites_enemy_sheet") }));
   emitBytes("STAMP", new TextEncoder().encode(hash + "\n"));
 }
 .jsend

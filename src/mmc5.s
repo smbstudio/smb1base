@@ -15,6 +15,7 @@ CurrentCHRBank: .res 12
 AreaChrBank := CurrentCHRBank + 8
 PlayerChrBank := CurrentCHRBank + 0
 EnemyChrBank := CurrentCHRBank + 2
+EnemyChrEndPage: .res 1
 
 .popseg
 
@@ -168,18 +169,23 @@ MMC5_CHR_BG_BANK_0C = MMC5_CHR_BANK_BASE + 11
   .endrepeat
   :
   ; Always reset the enemy pages, since SwapCastleEndCHR changes them when bowser dies
-  ldx AreaTypeEnemyBankMap,y
-  stx EnemyChrBank+0
-  inx
-  stx EnemyChrBank+1
+  lda AreaPointer
+  and #%00011111
+  clc
+  adc AreaEnemyChrBase,y
+  tax
+  lda AreaEnemyChrLower,x
+  sta EnemyChrBank+0
+  lda AreaEnemyChrUpper,x
+  sta EnemyChrBank+1
+  lda AreaEnemyChrEnd,x
+  sta EnemyChrEndPage
   inc ReloadCHRBank
   lda AreaType
   rts
 
 AreaTypeBankMap:
   .byte CHR_BG_WATER, CHR_BG_GROUND, CHR_BG_UNDERGROUND, CHR_BG_CASTLE
-AreaTypeEnemyBankMap:
-  .byte CHR_SPR_ENEMY, CHR_SPR_ENEMY, CHR_SPR_ENEMY, CHR_SPR_CASTLE
 .endmacro
 
 .segment "FIXED"
@@ -236,8 +242,8 @@ MapperInit:
 CHRBankInitValues:
 ; SPR bank init values
 ; Slots 4-7 are MMC5 only (SPRITE_BANK_4 - SPRITE_BANK_7). Anything drawn from them won't work on MMC3
-  .byte CHR_SMALLMARIO, CHR_MISC, CHR_SPR_ENEMY, CHR_SPR_ENEMY+1
-  .byte CHR_SPR_EXTRA, CHR_SPR_MOUSE, CHR_SPR_CASTLE, CHR_SPR_CASTLE+1
+  .byte CHR_SMALLMARIO, CHR_MISC, CHR_ENEMY_PAGE_FIRST, CHR_ENEMY_PAGE_FIRST+1
+  .byte CHR_SPR_EXTRA, CHR_SPR_MOUSE, CHR_ENEMY_PAGE_FIRST, CHR_ENEMY_PAGE_FIRST+1
 
 ; BG bank init values
   .byte CHR_BG_GROUND, CHR_BG_GROUND+1, CHR_BG_GROUND+2, CHR_BG_GROUND+3

@@ -95,7 +95,6 @@ function ldtkObjectSprites(json, object) {
     tile: ldtkHex(s.tile), vram: s.vram ?? get("vram", 0), x: s.x + xOff, y: s.y + yOff,
     attr: (s.flip_h ? SPR_FLIP_H : 0) | (s.flip_v ? SPR_FLIP_V : 0),
     palette: s.force_palette ?? palette,
-    chr: get("chr", "enemies"),
   }));
 }
 
@@ -272,22 +271,18 @@ function ldtkEnemyDef(ctx, enemy) {
 }
 
 // Renders each placeable enemy's first frame into gen_objects.png with the ground sprite palettes.
-// vram 1 is the misc sprites, vram 2-3 the enemy (or castle) pages, as the game banks them.
+// vram 1 is the misc sprites, vram 2 the enemy sheet.
 function ldtkRenderObjects(png, ctx, chr) {
   const { layout, height } = ctx.objectImages;
   const width = LDTK_OBJECTS_TILESET_WIDTH;
   const data = new Uint8Array(width * height * 4);
-  const pages = {
-    enemies: [null, chr.misc, chr.enemies.subarray(0, 0x400), chr.enemies.subarray(0x400, 0x800)],
-    castle: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x400, 0x800)],
-    castle_end: [null, chr.misc, chr.castle.subarray(0, 0x400), chr.castle.subarray(0x800, 0xc00)],
-  };
+  const pages = [null, chr.misc, chr.sheet];
   for (const [name, image] of layout) {
     for (const s of image.sprites) {
-      const page = pages[s.chr]?.[s.vram];
+      const page = pages[s.vram];
       if (!page) throw new Error(`object ${name}: vram ${s.vram} has no CHR the editor can draw`);
       // 8x16 sprites: the even tile on top, a vertical flip swaps the halves too
-      const halves = [s.tile & 0x3e, (s.tile & 0x3e) + 1];
+      const halves = [s.tile & ~1, (s.tile & ~1) + 1];
       if (s.attr & SPR_FLIP_V) halves.reverse();
       halves.forEach((t, half) => {
         const px = decodeTile(page.subarray(t * 16, t * 16 + 16));

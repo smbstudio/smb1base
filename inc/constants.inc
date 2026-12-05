@@ -98,12 +98,11 @@ CHR_BG_GROUND = CHR_BG_WATER + $04
 CHR_BG_UNDERGROUND = CHR_BG_GROUND + $04
 CHR_BG_CASTLE = CHR_BG_UNDERGROUND + $04
 CHR_MISC = CHR_BG_CASTLE + $04
-CHR_SPR_ENEMY = CHR_MISC + $01       ; 2 pages
-CHR_SPR_EXTRA = CHR_SPR_ENEMY + $02  ; MMC5 maps it to SPRITE_BANK_4
+CHR_SPR_EXTRA = CHR_MISC + $01       ; MMC5 maps it to SPRITE_BANK_4
 CHR_SPR_MOUSE = CHR_SPR_EXTRA + $01
-CHR_SPR_CASTLE = CHR_SPR_MOUSE + $01 ; 2 pages
-CHR_SPR_CASTLE_END = CHR_SPR_CASTLE + $02 ; replaces CHR_SPR_CASTLE+1 after bowser dies
-CHR_BIGMARIO = CHR_SPR_CASTLE_END + $01
+; CHR_ENEMY_PAGE_COUNT comes from the enemy CHR packer (see src/gen/enemy_chr.js)
+CHR_ENEMY_PAGE_FIRST = CHR_SPR_MOUSE + $01
+CHR_BIGMARIO = CHR_ENEMY_PAGE_FIRST + CHR_ENEMY_PAGE_COUNT
 CHR_MARIOACTION = CHR_BIGMARIO + $01
 CHR_SMALLMARIO = CHR_MARIOACTION + $01
 CHR_SMALLFIRE = CHR_SMALLMARIO + $01
@@ -113,13 +112,11 @@ CHR_PLAYER_EXTRA_3 = CHR_PLAYER_EXTRA_2 + $01
 CHR_PLAYER_EXTRA_4 = CHR_PLAYER_EXTRA_3 + $01
 LUIGI_BANK_OFFSET = CHR_PLAYER_EXTRA_4 + $01 - CHR_BIGMARIO
 
-; Swap the castle's second enemy page from bowser to toad/peach/lakitu.
+; Swap the upper enemy page for the area's castle end page (toad/peach and the bowser identities).
 .macro SwapCastleEndCHR
 .local Skip
-  lda EnemyChrBank+1
-  cmp #CHR_SPR_CASTLE+1
-  bne Skip
-    lda #CHR_SPR_CASTLE_END
+  lda EnemyChrEndPage
+  beq Skip
     sta EnemyChrBank+1
     inc ReloadCHRBank
 Skip:

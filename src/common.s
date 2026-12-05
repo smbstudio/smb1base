@@ -60,6 +60,11 @@ GetAreaType:
 
   rts
 
+AreaEnemyChrBase: settings_bytes 4, "ENEMY_CHR_BASE_%d"
+AreaEnemyChrLower: settings_bytes ENEMY_CHR_AREA_COUNT, "ENEMY_CHR_AREA_%d_LOWER"
+AreaEnemyChrUpper: settings_bytes ENEMY_CHR_AREA_COUNT, "ENEMY_CHR_AREA_%d_UPPER"
+AreaEnemyChrEnd: settings_bytes ENEMY_CHR_AREA_COUNT, "ENEMY_CHR_AREA_%d_END"
+
 ;-------------------------------------------------------------------------------------
 ;$00 - used in adding to get proper offset
 

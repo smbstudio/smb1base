@@ -1201,16 +1201,6 @@ HandleCoinMetatile:
 
 HandleAxeMetatile:
 
-  ; reload castle sprites if bowser identity changed it
-  ; lda #CHR_SPR_CASTLE
-  ; cmp CurrentCHRBank+4
-  ; beq :+
-  ;   sta CurrentCHRBank+4
-  ;   sta CurrentCHRBank+5
-  ;   inc CurrentCHRBank+5
-  ;   inc ReloadCHRBank
-  ; :
-
   lda #$00
   sta OperMode_Task   ;reset secondary mode
   lda #$02

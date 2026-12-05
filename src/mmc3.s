@@ -14,6 +14,7 @@ CurrentCHRBank: .res 6
 AreaChrBank := CurrentCHRBank
 PlayerChrBank := CurrentCHRBank + 2
 EnemyChrBank := CurrentCHRBank + 4
+EnemyChrEndPage: .res 1
 .popseg
 
 ; MMC3 registers / banking
@@ -116,18 +117,22 @@ IRQENABLE   = $e001
     stx AreaChrBank+1
   :
   ; Always reset the enemy pages, since SwapCastleEndCHR changes them when bowser dies
-  ldx AreaTypeEnemyBankMap,y
-  stx EnemyChrBank+0
-  inx
-  stx EnemyChrBank+1
+  lda AreaPointer
+  and #%00011111
+  clc
+  adc AreaEnemyChrBase,y
+  tax
+  lda AreaEnemyChrLower,x
+  sta EnemyChrBank+0
+  lda AreaEnemyChrUpper,x
+  sta EnemyChrBank+1
+  lda AreaEnemyChrEnd,x
+  sta EnemyChrEndPage
   inc ReloadCHRBank
   lda AreaType
   rts
 AreaTypeBankMap:
   .byte CHR_BG_WATER, CHR_BG_GROUND, CHR_BG_UNDERGROUND, CHR_BG_CASTLE
-AreaTypeEnemyBankMap:
-  .byte CHR_SPR_ENEMY, CHR_SPR_ENEMY, CHR_SPR_ENEMY, CHR_SPR_CASTLE
-
 .endmacro
 
 .macro farcall loc, usejmp
@@ -205,7 +210,7 @@ AreaTypeEnemyBankMap:
 
 
 BankInitValues:
-  .byte CHR_BG_GROUND, CHR_BG_GROUND+2, CHR_SMALLMARIO, CHR_MISC, CHR_SPR_ENEMY, CHR_SPR_ENEMY+1
+  .byte CHR_BG_GROUND, CHR_BG_GROUND+2, CHR_SMALLMARIO, CHR_MISC, CHR_ENEMY_PAGE_FIRST, CHR_ENEMY_PAGE_FIRST+1
 
 .proc MapperInit
   ldx #5

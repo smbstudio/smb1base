@@ -231,6 +231,13 @@ function enemyChrPack({ sheet, needs, pinned = {}, capacity = 64 }) {
   return { cells, slotOfCell, pages, areaPages, report };
 }
 
+function enemyChrVanillaIndex(ptrs) {
+  const counts = [0, 0, 0, 0];
+  for (const p of ptrs) counts[(p >> 5) & 3] = Math.max(counts[(p >> 5) & 3], (p & 0x1f) + 1);
+  const base = counts.map((_, t) => counts.slice(0, t).reduce((x, y) => x + y, 0));
+  return { base, index: ptrs.map(p => base[(p >> 5) & 3] + (p & 0x1f)), count: base[3] + counts[3] };
+}
+
 // Vanilla area objects that create an object (ids from project_settings.json objects)
 const ENEMY_CHR_VANILLA_ENTITY_OBJECTS = { cannon: 0x33, piranha_plant: 0x0d, jumpspring: 0x32 };
 const ENEMY_CHR_VANILLA_FRENZY_OBJECTS = { fly_cheep_cheep: 0x14, bullet_bill_or_cheep_cheep: 0x17, stop: 0x18 };
@@ -424,7 +431,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     ENEMY_CHR_FLIP_H, ENEMY_CHR_FLIP_V,
     enemyChrCells, enemyChrCheckCapacity, enemyChrAssignSlots, enemyChrMergePages, enemyChrPageBytes,
-    enemyChrReport, enemyChrPack,
+    enemyChrReport, enemyChrPack, enemyChrVanillaIndex,
     enemyChrMetaspriteCells, enemyChrSpawnClosure, enemyChrObjectCells, enemyChrReachWorlds,
     enemyChrVanillaAreaObjects, enemyChrLdtkAreas, enemyChrAreaNeeds,
   };

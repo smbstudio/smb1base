@@ -156,6 +156,8 @@ const BASE_VALUES = [
   ["player.animation.timing.size_change_step", "PLAYER_ANIM_SIZE_CHANGE_MASK", v => v.pow2(128) - 1],
 ];
 
+// CHR_ENEMY_PAGE_FIRST is defined manually in the common.inc file
+const enemyChrPage = page => ({ op: "+", args: [sym("CHR_ENEMY_PAGE_FIRST"), { op: "num", num: page }] });
 const table = (prefix, countName, rowsOf, fields, counts = {}) => ({ prefix, countName, rowsOf, fields, counts });
 const TABLES = [
   table("OBJ", "OBJECT_TABLE_SIZE", d => d.objectRows, {
@@ -222,6 +224,16 @@ const TABLES = [
   // Ids from PLAYER_BANK_FIRST, $ff for ids the player doesn't use
   table("PLAYER_BANK", "PLAYER_BANK_COUNT", d => d.player.banks, b => b.bank),
   table("PLAYER_BANK_USED", null, d => d.player.banks, b => b.used),
+  table("ENEMY_CHR_AREA", "ENEMY_CHR_AREA_COUNT", d => d.enemyChr.areaRows, {
+    LOWER: r => enemyChrPage(r.lower),
+    UPPER: r => enemyChrPage(r.upper),
+    END: r => r.end === null ? 0 : enemyChrPage(r.end),
+  }, {
+    CHR_ENEMY_PAGE_COUNT: d => d.enemyChr.pack.pages.length,
+    ENEMY_CHR_VINE_SLOT_1: () => ENEMY_CHR_FIXED.MISC_VINE_1,
+    ENEMY_CHR_VINE_SLOT_2: () => ENEMY_CHR_FIXED.MISC_VINE_2,
+  }),
+  table("ENEMY_CHR_BASE", null, d => d.enemyChr.base, b => b),
 ];
 
 function exportConstants(a, settings, derived) {
