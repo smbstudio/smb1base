@@ -750,14 +750,10 @@ function checkSettings(settings) {
   };
 }
 
-// What metasprite.s asserts, for Prop Edit. defines has the CHR_* constants
-function checkPlayerBanks({ player, metasprites }, defines) {
-  const start = defines.CHR_BIGMARIO;
-  const end = start + defines.LUIGI_BANK_OFFSET;
+function checkPlayerBanks({ player, metasprites }, bankNames) {
   for (const [id, path] of player.references) {
     const { name, bank } = metasprites[id];
-    const value = typeof bank === "string" ? defines[bank] : bank;
-    if (!Number.isInteger(value) || value < start || value >= end) {
+    if (typeof bank === "string" ? !bankNames.includes(bank) : bank === 0xff) {
       reader(undefined, path).fail(`${name} must use a player CHR page`);
     }
   }

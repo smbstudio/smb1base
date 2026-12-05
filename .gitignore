@@ -22,8 +22,6 @@ chr/bg_castle.chr
 chr/sprites_mario.chr
 chr/sprites_luigi.chr
 chr/sprites_misc.chr
-chr/sprites_enemies.chr
-chr/sprites_castle.chr
 chr/sprites_enemy_sheet.chr
 
 # Rendered from the base rom chr by src/gen/ldtk_tools.s
