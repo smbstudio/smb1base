@@ -207,7 +207,7 @@ AreaTypeEnemyBankMap:
 BankInitValues:
   .byte CHR_BG_GROUND, CHR_BG_GROUND+2, CHR_SMALLMARIO, CHR_MISC, CHR_SPR_ENEMY, CHR_SPR_ENEMY+1
 
-MapperInit:
+.proc MapperInit
   ldx #5
   CHRBankInitLoop:
     txa
@@ -247,8 +247,30 @@ FarcallInit:
   ; enable on board WRAM
   lda #%10000000
   sta RAM_PROTECT
+  ; We have to show a visible frame early to get OAM2 evaluation
+  ; so we clear out the screen first in mapper init
+  jsr InitTitleScreen
 
+RunOAMDMAOnce:
+  ; If we don't run OAMDMA at least once before showing backgrounds
+  ; then the garbage data in the sprites can trip the MMC3 scanline
+  ; counter and cause early IRQ splits on the first visible frame.
+  bit PPUSTATUS
+: bit PPUSTATUS
+  bpl :-
+
+  lda #%00001000
+  sta PPUMASK
+  ldx #0
+  stx OAMADDR
+  lda #>Sprite_Data
+  sta OAM_DMA
+
+: bit PPUSTATUS
+  bpl :-
+  stx PPUMASK
   rts
+.endproc
 
 .segment "SMCCODE"
 SMCCODE:

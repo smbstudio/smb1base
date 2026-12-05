@@ -231,7 +231,8 @@ MapperInit:
     inx
     cpx #12
     bcc :-
-  rts
+  ; Need to init title screen here to match mmc3 mapper
+  jmp InitTitleScreen
 CHRBankInitValues:
 ; SPR bank init values
 ; Slots 4-7 are MMC5 only (SPRITE_BANK_4 - SPRITE_BANK_7). Anything drawn from them won't work on MMC3

@@ -17,17 +17,34 @@
 
 .reloc
 .proc Start
-  sei                          ;pretty standard 6502 type init here
+  sei
   cld
-  lda #%00010000               ;init PPU control register 1 
+  lda #0
   sta PPUCTRL
+  sta PPUMASK  ; famicoms and toploaders on reset can still be rendering the frame
+  sta SND_MASTERCTRL_REG        ;silence the APU and stop DMC DMA during reset
   ldx #$ff                     ;reset stack pointer
   stx APU_FRAMECOUNTER         ; disable APU framecounter IRQ
   txs
-: lda PPUSTATUS               ;wait two frames
+  bit PPUSTATUS                ;discard a vblank flag left over from reset
+
+  ; Initialize shadow OAM while the PPU warms up.
+  ldx #0
+: lda #$f8
+  sta Sprite_Y_Position,x
+  lda #0
+  sta Sprite_Tilenumber,x
+  sta Sprite_Attributes,x
+  sta Sprite_X_Position,x
+  inx
+  inx
+  inx
+  inx
+  bne :-
+
+: bit PPUSTATUS                ;first vblank of PPU warm-up
   bpl :-
-: lda PPUSTATUS
-  bpl :-
+
   ldx #$05                     ;this is where we check for a warm boot
 WBootCheck:
   lda TopScoreDisplay,x        ;check each score digit in the top score
@@ -48,73 +65,45 @@ DoBoot:
   jsr InitializeMemory         ;clear memory using pointer in Y
   sta SND_DELTA_REG+1          ;reset delta counter load register
   sta OperMode                 ;reset primary mode of operation
-  ; for debugging, clear the sprite tile numbers so its easier to see in sprite viewers
-  ldx #0
-  lda #0
-  :
-    sta Sprite_Attributes,x
-    sta Sprite_Tilenumber,x
-    inx
-    inx
-    inx
-    inx
-    bne :-
+
+: bit PPUSTATUS                ;second vblank, PPU writes now work
+  bpl :-
   ; Work around MMC5 issue. Changing from 8x8 to 8x16 mode causes the "last CHR register"
   ; to reset for some reason, which causes errant pixels in the corner
   ; So before INITing the mapper, just turn on 8x16 mode
-  lda Mirror_PPUCTRL
-  ora #%00100000               ;enable 8x16 sprites
-  sta PPUCTRL              ;write contents of A to PPU register 1
-  sta Mirror_PPUCTRL       ;and its mirror
-  ; do mapper specific init
+  lda #%00100000               ;set 8x16 mode before MMC5 initializes its CHR registers
+  sta PPUCTRL
   jsr MapperInit
-FinializeMarioInit:
-  cli
-  lda #$a5                     ;set warm boot flag
-  sta WarmBootValidation     
-  sta PseudoRandomBitReg       ;set seed for pseudorandom register
-  ; lda #%00001111
-  ; sta SND_MASTERCTRL_REG       ;enable all sound channels except dmc
-  jsr AudioInit
-  lda #%00000110
-  sta PPUMASK            ;turn off clipping for OAM and background
-  farcall MoveAllSpritesOffscreen
-  farcall InitializeNameTables     ;initialize both name tables
-.if ::MAPPER_MMC3
-  jsr RunOAMDMAOnce
-.endif
-  inc DisableScreenFlag        ;set flag to disable screen output
-  lda Mirror_PPUCTRL
-  ora #%10100000               ;enable NMIs and 8x16 sprites
+
+LoadTitle:
+  ; With rendering and NMI off, the title tasks can upload directly to VRAM.
+  jsr GameLoop
+  jsr UploadTitleTask
+  BankPRGA CurrentBank
+  jsr VramReset
+  VramSelectSourceA
+  lda DisableScreenFlag
+  bne LoadTitle
+
+  bit PPUSTATUS                ;start the first visible frame on a fresh vblank
+  lda #%10100000               ;enable NMIs and 8x16 sprites
   sta PPUCTRL              ;write contents of A to PPU register 1
   sta Mirror_PPUCTRL       ;and its mirror
+  cli
 
   ; do a jsr to the main loop so we can profile it separately
   jsr IdleLoop
 .endproc
 
-.if ::MAPPER_MMC3
-.proc RunOAMDMAOnce
-  ; If we don't run OAMDMA at least once before showing backgrounds
-  ; then the garbage data in the sprites can trip the MMC3 scanline
-  ; counter and cause early IRQ splits on the first visible frame.
-  bit PPUSTATUS
-: bit PPUSTATUS
-  bpl :-
+.proc InitTitleScreen
+  lda #$a5
+  sta WarmBootValidation
+  sta PseudoRandomBitReg
+  jsr AudioInit
 
-  lda #%00001000
-  sta PPUMASK
-  ldx #0
-  stx OAMADDR
-  lda #>Sprite_Data
-  sta OAM_DMA
-
-: bit PPUSTATUS
-  bpl :-
-  stx PPUMASK
-  rts
+  jsr GameLoop                 ;initialize the title area's state
+  jmp GameLoop                 ;initialize the blank nametables
 .endproc
-.endif
 
 ;-------------------------------------------------------------------------------------
 ; Pointer based upload straight from ROM, only used for the title screen with rendering off.
@@ -245,24 +234,7 @@ ScreenOff:
   ; sta PPUSCROLL
   sta OAMADDR          ;reset spr-ram address register
 
-  ldx VRAM_Buffer_AddrCtrl  ;load control for which list to upload
-  cpx #TitleScreenDataOffset
-  bne UploadBuffer
-    BankPRGA #.bank(TITLE)
-    lda #<TitleScreenData
-    sta NmiR0
-    lda #>TitleScreenData
-    sta NmiR1
-    jsr UpdateScreen
-    jmp UploadDone
-UploadBuffer:
-  ldy #0                    ;offset of the queue
-  cpx #VramSrcColumn
-  bne :+
-    ldy VramColumnStart
-  :
-  jsr VramDrain
-UploadDone:
+  jsr UploadVram
 
   HudNmiSetScroll
 
@@ -336,6 +308,49 @@ OnCooldown:
   pla
   rti                       ;we are done until the next frame!
 
+.endproc
+
+.proc UploadTitleTask
+  ; Title setup queues palette updates separately from nametable uploads.
+  lda VRAM_Buffer_AddrCtrl
+  bne UploadVram
+  lda VramQueue
+  cmp #$3f
+  bne UploadVram
+
+  bit PPUSTATUS
+: bit PPUSTATUS
+  bpl :-
+  jsr UploadVram
+
+  ; Leave palette RAM before vblank ends so it can't override the backdrop.
+  lda #$3f
+  sta PPUADDR
+  lda #0
+  sta PPUADDR
+  sta PPUADDR
+  sta PPUADDR
+  rts
+.endproc
+
+.proc UploadVram
+  ; The caller restores the PRG bank after a title upload.
+  ldx VRAM_Buffer_AddrCtrl
+  cpx #TitleScreenDataOffset
+  bne UploadBuffer
+    BankPRGA #.bank(TITLE)
+    lda #<TitleScreenData
+    sta NmiR0
+    lda #>TitleScreenData
+    sta NmiR1
+    jmp UpdateScreen
+UploadBuffer:
+  ldy #0                    ;offset of the queue
+  cpx #VramSrcColumn
+  bne :+
+    ldy VramColumnStart
+  :
+  jmp VramDrain
 .endproc
 
 .segment "FIXED"
@@ -601,19 +616,20 @@ InitializeMemoryRAMHi = R7
   lda #$00          ;set initial low byte to start of page (at $00 of page)
   sta InitializeMemoryRAMLo
 InitPageLoop:
+    cpx #2
+    beq NextPage
+    cpx #1
+    beq NextPage
     stx InitializeMemoryRAMHi
 InitByteLoop:
-      cpx #2            ; jroweboy: don't clear sprite ram
-      beq SkipByte
-      cpx #$01          ; VRAM buffer and stack
-      beq SkipByte
-      sta (InitializeMemoryRAMLo),y       ;otherwise, initialize byte with current low byte in Y
-SkipByte:
+      sta (InitializeMemoryRAMLo),y
       dey
-      cpy #$ff          ;do this until all bytes in page have been erased
+      cpy #$ff
       bne InitByteLoop
-    dex               ;go onto the next page
-    bpl InitPageLoop  ;do this until all pages of memory have been erased
+NextPage:
+    ldy #$ff
+    dex
+    bpl InitPageLoop
     
 .if ::USE_MOUSE_SUPPORT
 
