@@ -405,7 +405,7 @@ function checkObjects(r, draws, behaviors) {
 function checkMetasprites(r, options) {
   // SPR_FLIP_H, SPR_FLIP_V and SPR_NO_PALETTE in metasprite_engine.s
   const SPR_FLIP_H = 0x40, SPR_FLIP_V = 0x80, SPR_NO_PALETTE = 0x20;
-  const FIELDS = ["object", "frame", "sprites", "duplicate", "vram", "bank", "chr", "palette", "x_offset", "y_offset", "no_mirror"];
+  const FIELDS = ["object", "frame", "sprites", "duplicate", "vram", "bank", "palette", "x_offset", "y_offset", "no_mirror"];
   const integer = v => v.check(Number.isInteger(v.value), "expected an integer").value;
   // "Walking 1" becomes WALKING_1
   const frameName = frame => frame.trim().toUpperCase().replace(/[\s_]+/g, "_");
@@ -454,10 +454,6 @@ function checkMetasprites(r, options) {
     // vram 5 is the mouse CHR, without mouse support these take no ID
     const mouse = (Array.isArray(entry.sprites) && entry.sprites.some(s => s?.vram === 5)) || field("vram").value === 5;
     if (!options.USE_MOUSE_SUPPORT && mouse) return;
-    // Only the tools and the enemy CHR report read chr, but a typo should still be reported
-    const chr = field("chr", "enemies");
-    chr.oneOf(["enemies", "castle", "castle_end"]);
-
     const slot = { name, left: null, right: null, bank: 0xff, playerVram: false };
     if (kinds[0] === "duplicate") {
       const original = byName.get(entry.duplicate);
@@ -476,17 +472,27 @@ function checkMetasprites(r, options) {
         s.object();
         const [x, y] = [integer(s.at("x")), integer(s.at("y"))];
         const spriteVram = s.has("vram") ? s.at("vram").int(0, 7) : vram;
-        // emitMetasprites adds the vram window's tile offset
+        // vram 2 and 3 are one 2 KB window that the build packs from the enemy sheet
+        (s.has("vram") ? s.at("vram") : field("vram", 0)).check(spriteVram !== 3,
+          "vram 3 is part of the enemy window, use vram 2 with a tile from the enemy sheet");
+        // emitMetasprites adds the vram window's tile offset, or the packed slot for the enemy sheet
         const tile = s.at("tile");
-        const value = typeof tile.value === "string" && /^\$[0-9A-F]{1,2}$/i.test(tile.value) ? parseInt(tile.value.slice(1), 16) : -1;
-        tile.check(value >= 0 && value <= 0x3f, `expected a hex string from "$00" to "$3F", got ${JSON.stringify(tile.value)}`);
+        const sheet = spriteVram === 2;
+        const pattern = sheet ? /^\$[0-9A-F]{3}$/i : /^\$[0-9A-F]{1,2}$/i;
+        const value = typeof tile.value === "string" && pattern.test(tile.value) ? parseInt(tile.value.slice(1), 16) : -1;
+        if (sheet) {
+          tile.check(value >= 0 && value <= 0x3fe && !(value & 1),
+            `expected an even sheet tile from "$000" to "$3FE", got ${JSON.stringify(tile.value)}`);
+        } else {
+          tile.check(value >= 0 && value <= 0x3f, `expected a hex string from "$00" to "$3F", got ${JSON.stringify(tile.value)}`);
+        }
         let attr = palette | (s.value.flip_h ? SPR_FLIP_H : 0) | (s.value.flip_v ? SPR_FLIP_V : 0);
         s.optional("force_palette", f => { attr |= SPR_NO_PALETTE | f.int(0, 3); });
         return { tile: value, vram: spriteVram, attr, x, y };
       }, { min: 1, max: 64 });
       slot.playerVram = sprites.every(s => s.vram === 0);
       // For the enemy CHR needs
-      slot.sprites = sprites.map(s => ({ ...s, chr: chr.value }));
+      slot.sprites = sprites;
       // Offsets apply after mirroring, so both directions are shifted the same way
       const place = list => list.map(s => ({ ...s, y: (s.y + yOffset) & 0xff, x: (s.x + xOffset) & 0xff }));
       slot.right = `MetaspriteData_${name}_RIGHT`;
@@ -757,8 +763,9 @@ function checkPlayerBanks({ player, metasprites }, defines) {
   }
 }
 
-function generateSettings(a, settings) {
+function generateSettings(a, settings, enemyChrFiles) {
   const derived = checkSettings(settings);
+  derived.enemyChr = enemyChrBuild(settings, derived, enemyChrFiles);
   exportConstants(a, settings, derived);
   if (derived.constants.PRINT_METASPRITE_IDS) {
     derived.metasprites.forEach(({ name, duplicate }, id) => {
@@ -770,19 +777,14 @@ function generateSettings(a, settings) {
   globalThis.settingsValues = settings;
 }
 
-// create a report of what enemies went where for debugging.
-function enemyChrBuildReport(a, settings, derived, files) {
-  const sheet = new Uint8Array(0x4000);
-  sheet.set(files.enemies.subarray(0, 0x800), 0);
-  sheet.set(files.castle.subarray(0, 0xc00), 0x800);
-  const BASE = { enemies: 0, castle: 64, castle_end: 64 };
-  const cellOf = s => s.vram === 2 ? BASE[s.chr] + (s.tile >> 1)
-    : s.vram === 3 ? (s.chr === "castle_end" ? 128 : BASE[s.chr] + 32) + (s.tile >> 1) : null;
-  const metaspriteCells = enemyChrMetaspriteCells(derived.metasprites, cellOf);
-  // VINE_TILE_1/2 in metasprite.s, until the vine gets metasprites
-  metaspriteCells.set("VINE_TILE_1", [cellOf({ vram: 3, chr: "enemies", tile: 0x28 })]);
-  metaspriteCells.set("VINE_TILE_2", [cellOf({ vram: 3, chr: "enemies", tile: 0x2a })]);
-  const cellName = c => c < 64 ? `enemies ${c}` : c < 128 ? `castle ${c - 64}` : `castle_end ${c - 96}`;
+// The vine is drawn by sprite_render.s with constant tiles, so its cells get fixed slots
+const ENEMY_CHR_FIXED = { MISC_VINE_1: 0, MISC_VINE_2: 1 };
+
+// Works out which enemy CHR each area needs and packs it into pages
+function enemyChrBuild(settings, derived, files) {
+  const sheet = files.sheet;
+  if (sheet.length !== 0x4000) throw new Error(`chr/sprites_enemy_sheet.chr must be 16 KB, it is ${sheet.length} bytes`);
+  const metaspriteCells = enemyChrMetaspriteCells(derived.metasprites, s => s.vram === 2 ? s.tile >> 1 : null);
 
   const objects = settings.objects;
   const objectFrames = new Map(objects.map(o => {
@@ -807,48 +809,32 @@ function enemyChrBuildReport(a, settings, derived, files) {
     retainers: identities.map((_, w) => retainer.states[w >= derived.constants.FINAL_WORLD ? "peach" : "toad"].frames[0]),
   };
 
-  let areas;
-  if (derived.constants.LEVEL_FORMAT_LDTK) {
-    const behavior = [];
-    for (const m of settings.metatiles) behavior[m.id] = m.behavior;
-    areas = enemyChrLdtkAreas(JSON.parse(files.ldtk), behavior, nameOfId);
-  } else {
-    const lib = vanillaLoad(files);
-    const ptrs = vanillaAllAreas(lib);
-    const edges = ptrs.flatMap(ptr => vanillaDecodeArea(lib, ptr).links.map(l => ({ from: ptr, to: l.area, world: l.world })));
-    const reach = enemyChrReachWorlds(vanillaLevelSequence(lib), edges);
-    areas = ptrs.map(ptr => {
-      const worlds = [...(reach.get(ptr) ?? [])].sort((x, y) => x - y);
-      const name = `${vanillaAreaLabels(lib, ptr).area} ($${ptr.toString(16).padStart(2, "0")})`;
-      return { name, type: vanillaAreaType(ptr), worlds: worlds.map(world =>
-        ({ world, ...enemyChrVanillaAreaObjects(vanillaDecodeArea(lib, ptr, { world }), nameOfId) })) };
-    });
-  }
+  if (derived.constants.LEVEL_FORMAT_LDTK) throw new Error("enemy CHR packing does not support LEVEL_FORMAT_LDTK yet");
+  const lib = vanillaLoad(files);
+  const ptrs = vanillaAllAreas(lib);
+  const edges = ptrs.flatMap(ptr => vanillaDecodeArea(lib, ptr).links.map(l => ({ from: ptr, to: l.area, world: l.world })));
+  const reach = enemyChrReachWorlds(vanillaLevelSequence(lib), edges);
+  const areas = ptrs.map(ptr => {
+    const worlds = [...(reach.get(ptr) ?? [])].sort((x, y) => x - y);
+    const name = `${vanillaAreaLabels(lib, ptr).area} ($${ptr.toString(16).padStart(2, "0")})`;
+    return { name, worlds: worlds.map(world =>
+      ({ world, ...enemyChrVanillaAreaObjects(vanillaDecodeArea(lib, ptr, { world }), nameOfId) })) };
+  });
   const needs = enemyChrAreaNeeds({ areas, objectCells, closure, features: settings.chr_features ?? {}, metaspriteCells, end });
 
-  const sameArt = (x, y) => sheet.subarray(x * 32, x * 32 + 32).every((b, i) => b === sheet[y * 32 + i]);
-  const problems = [];
-  let byArt = 0;
-  if (!derived.constants.LEVEL_FORMAT_LDTK) {
-    needs.forEach((n, i) => n.phases.forEach((phase, pi) => {
-      const base = areas[i].type === 3 ? 64 : 0;
-      for (const [obj, cells] of Object.entries(phase.objects)) {
-        for (const c of cells) {
-          const pos = c < 64 ? c : c < 128 ? c - 64 : c - 96;
-          const old = pi === 1 && base === 64 && pos >= 32 ? 96 + pos : base + pos;
-          if (c === old) continue;
-          if (sameArt(c, old)) { byArt++; continue; }
-          problems.push(`${n.name}${pi ? " castle end" : ""}: ${obj} needs ${cellName(c)}, the old page has ${cellName(old)}`);
-        }
-      }
-    }));
+  const pinned = {};
+  for (const [name, slot] of Object.entries(ENEMY_CHR_FIXED)) {
+    const cells = metaspriteCells.get(name);
+    if (cells?.length !== 1) throw new Error(`enemy CHR: metasprite ${name} must exist and use one enemy sheet cell`);
+    pinned[cells[0]] = slot;
   }
-  if (problems.length) {
-    throw new Error(`enemy CHR: needs outside the CHR the area loads today (a dependency rule is missing?):\n  ${problems.join("\n  ")}`);
-  }
+  const pack = enemyChrPack({ sheet, needs, pinned });
 
-  const lines = [`Enemy CHR needs (${derived.constants.LEVEL_FORMAT_LDTK ? "ldtk" : "vanilla"} levels)`,
-    "Cells: enemies 0-63, castle 64-127, castle_end 128-159", ""];
+  // put unused metasprites into slot 0 (NULL) so it doesn't cause issues with the build
+  const unused = derived.metasprites.filter(m => m.duplicate === undefined && metaspriteCells.get(m.name)
+    ?.some(c => pack.slotOfCell[c] === null)).map(m => m.name);
+
+  const lines = ["Enemy CHR needs vanilla levels", "Cells are named by their 8x8 tile in sprites_enemy_sheet.chr", ""];
   needs.forEach((n, i) => {
     const features = [...new Set(areas[i].worlds.flatMap(w => [...w.features]))].sort();
     const worlds = n.worlds.length ? n.worlds.map(w => w + 1).join(",") : "none (unreachable)";
@@ -858,19 +844,29 @@ function enemyChrBuildReport(a, settings, derived, files) {
     n.phases.forEach((p, pi) => lines.push(`  ${pi ? "Q" : "P"}: ` +
       Object.entries(p.objects).map(([obj, cells]) => `${obj} ${cells.length}`).join(", ")));
   });
-  if (!derived.constants.LEVEL_FORMAT_LDTK) {
-    lines.push("", `Old page check passed. ${byArt} cell uses only match the old page by art`);
-  }
-  lines.push("", enemyChrPack({ sheet, needs }).report);
-  const text = new TextEncoder().encode(lines.join("\n"));
+  lines.push("", `Fixed: ${Object.entries(ENEMY_CHR_FIXED).map(([n, s]) => `${n} slot ${s}`).join(", ")}`);
+  if (unused.length) lines.push(`Warning: no area loads these metasprites, they point at slot 0: ${unused.join(", ")}`);
+  lines.push("", pack.report);
+
+  const index = enemyChrVanillaIndex(ptrs);
+  const areaRows = Array.from({ length: index.count }, () => ({ lower: 0, upper: 0, end: null }));
+  pack.areaPages.forEach((p, i) => { areaRows[index.index[i]] = p; });
+  return { sheet, pack, base: index.base, areaRows, report: lines.join("\n") };
+}
+
+function enemyChrEmitPages(a, { sheet, pack }) {
+  for (const page of pack.pages) a.byte(Array.from(enemyChrPageBytes(page, sheet)));
+}
+
+function enemyChrEmitReport(a, { report }) {
   a.segment("ENEMY_CHR_REPORT");
   a.org(0);
-  a.byte(Array.from(text));
+  a.byte(Array.from(new TextEncoder().encode(report)));
 }
 
 // This is the exception. Everywhere else exports global ASM constants, but for the metasprite data it was just
 // easier to spit out the bytes in a function we call later.
-function emitMetasprites(a, defines, { metasprites: out, metaspriteData: data }) {
+function emitMetasprites(a, defines, { metasprites: out, metaspriteData: data, enemyChr }) {
   const symbol = name => {
     if (!(name in defines)) throw new Error(`symbol ${name} is not defined`);
     return defines[name];
@@ -878,7 +874,12 @@ function emitMetasprites(a, defines, { metasprites: out, metaspriteData: data })
 
   for (const [label, sprites] of data) {
     a.label(label);
-    a.byte([sprites.length * 4, ...sprites.flatMap(s => [s.tile | symbol(`SPRITE_BANK_${s.vram}`), s.attr, s.y, s.x])]);
+    a.byte([sprites.length * 4, ...sprites.flatMap(s => {
+      if (s.vram !== 2) return [s.tile | symbol(`SPRITE_BANK_${s.vram}`), s.attr, s.y, s.x];
+      // The art may be a flipped copy of the cell that got the slot
+      const cell = enemyChr.pack.slotOfCell[s.tile >> 1] ?? { slot: 0, flip: 0 };
+      return [symbol("SPRITE_BANK_2") + cell.slot * 2, s.attr ^ cell.flip, s.y, s.x];
+    })]);
   }
   const pointers = side => out.map(s => s[side] ? sym(s[side]) : { op: "num", num: 0 });
   a.label("MetaspriteTableLeftLo");

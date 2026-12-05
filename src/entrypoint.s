@@ -105,12 +105,18 @@ _COMMON_DEFINE_SEGMENTS = 1
 
 .incbin "chr/sprites_misc.chr"
 
-; 1kb pages: CHR_SPR_ENEMY, CHR_SPR_ENEMY+1, CHR_SPR_EXTRA
-.incbin "chr/sprites_enemies.chr"
+; 1kb page: CHR_SPR_EXTRA
+.incbin "chr/sprites_enemies.chr", $800, $400
 ; 1kb page: CHR_SPR_MOUSE
 .incbin "chr/sprites_mouse.chr"
 
-.incbin "chr/sprites_castle.chr"
+; CHR_ENEMY_PAGE_COUNT pages from CHR_ENEMY_PAGE_FIRST, packed from the enemy sheet
+.jsinclude "src/gen/enemy_chr.js"
+.jsinclude "src/project_settings.js"
+.jsbegin
+// output the raw CHR bytes for the packed enemies
+enemyChrEmitPages(a, settingsDerived.enemyChr);
+.jsend
 
 ; Mario's sheets followed by Luigi's sheets in the same order.
 .macro PlayerChrSheet path
@@ -125,6 +131,12 @@ PlayerChrSheet "chr/sprites_mario_extra.chr"
 PlayerChrSheet "chr/sprites_luigi.chr"
 PlayerChrSheet "chr/sprites_luigi_extra.chr"
 
+.assert * = (CHR_BIGMARIO + 2 * LUIGI_BANK_OFFSET) * $400, error, "The CHR_* page constants do not match the CHR segment"
+CHR_ENEMY_PAGES_AVAILABLE = $10000 / $400 - CHR_ENEMY_PAGE_FIRST - 2 * LUIGI_BANK_OFFSET
+.assert CHR_ENEMY_PAGE_COUNT <= CHR_ENEMY_PAGES_AVAILABLE, error, .sprintf( \
+  "The enemy CHR needs %d pages but only %d fit in the CHR segment (src/segments.s)", \
+  CHR_ENEMY_PAGE_COUNT, CHR_ENEMY_PAGES_AVAILABLE)
+
 .pushseg
 .segment "TITLE"
 TitleScreenData:
@@ -133,21 +145,6 @@ TitleScreenData:
 .popseg
 
 .segment "ENEMY_CHR_REPORT" :mem 0 :size $100000 :off 0 :out "build/enemy_chr_report.txt"
-.jsinput enemyChrEnemiesFile, "chr/sprites_enemies.chr"
-.jsinput enemyChrCastleFile, "chr/sprites_castle.chr"
-.jsinput enemyChrLevelFile, "src/level_vanilla.s"
-.jsinput enemyChrLevelCommonFile, "src/level_common.s"
-.jsinput enemyChrCommonFile, "src/common.s"
-.jsinput enemyChrPlayerFile, "src/player.s"
-.jsinput enemyChrCollisionFile, "src/collision.s"
-.jsinput enemyChrLdtkFiles, "levels/project.ldt?"
-.jsinclude "src/gen/vanilla_decode.js"
-.jsinclude "src/gen/enemy_chr.js"
-.jsinclude "src/project_settings.js"
 .jsbegin
-enemyChrBuildReport(a, settingsValues, settingsDerived, {
-  enemies: enemyChrEnemiesFile.bytes, castle: enemyChrCastleFile.bytes,
-  level: enemyChrLevelFile.text, levelCommon: enemyChrLevelCommonFile.text, common: enemyChrCommonFile.text,
-  player: enemyChrPlayerFile.text, collision: enemyChrCollisionFile.text, ldtk: enemyChrLdtkFiles[0]?.text,
-});
+enemyChrEmitReport(a, settingsDerived.enemyChr);
 .jsend

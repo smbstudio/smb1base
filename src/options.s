@@ -6,13 +6,25 @@
 .jsinput settingsFile, "project_settings.json"
 .jsinput userSettingsFiles, "user_settings.jso?"
 .jsinput playerAnimationDefaultsFile, "src/player_animation_defaults.json"
+.jsinput enemyChrSheetFile, "chr/sprites_enemy_sheet.chr"
+.jsinput enemyChrLevelFile, "src/level_vanilla.s"
+.jsinput enemyChrLevelCommonFile, "src/level_common.s"
+.jsinput enemyChrCommonFile, "src/common.s"
+.jsinput enemyChrPlayerFile, "src/player.s"
+.jsinput enemyChrCollisionFile, "src/collision.s"
+.jsinclude "src/gen/vanilla_decode.js"
+.jsinclude "src/gen/enemy_chr.js"
 .jsinclude "src/settings_overrides.js"
 .jsinclude "src/settings_reader.js"
 .jsinclude "src/settings_constants.js"
 .jsinclude "src/project_settings.js"
 .jsbegin
 const defaults = parseProjectSettings(settingsFile.text, playerAnimationDefaultsFile.text);
-generateSettings(a, applySettingsOverrides(defaults, userSettingsText(userSettingsFiles)));
+generateSettings(a, applySettingsOverrides(defaults, userSettingsText(userSettingsFiles)), {
+  sheet: enemyChrSheetFile.bytes,
+  level: enemyChrLevelFile.text, levelCommon: enemyChrLevelCommonFile.text, common: enemyChrCommonFile.text,
+  player: enemyChrPlayerFile.text, collision: enemyChrCollisionFile.text,
+});
 .jsend
 
 
