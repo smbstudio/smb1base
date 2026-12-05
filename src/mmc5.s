@@ -15,7 +15,6 @@ CurrentCHRBank: .res 12
 AreaChrBank := CurrentCHRBank + 8
 PlayerChrBank := CurrentCHRBank + 0
 EnemyChrBank := CurrentCHRBank + 2
-EnemyChrEndPage: .res 1
 
 .popseg
 
@@ -168,7 +167,7 @@ MMC5_CHR_BG_BANK_0C = MMC5_CHR_BANK_BASE + 11
   .endif
   .endrepeat
   :
-  ; Always reset the enemy pages, since SwapCastleEndCHR changes them when bowser dies
+  ; Enemy pages differ per area, so reload them even when the area CHR bank is unchanged
   lda AreaPointer
   and #%00011111
   clc
@@ -178,8 +177,6 @@ MMC5_CHR_BG_BANK_0C = MMC5_CHR_BANK_BASE + 11
   sta EnemyChrBank+0
   lda AreaEnemyChrUpper,x
   sta EnemyChrBank+1
-  lda AreaEnemyChrEnd,x
-  sta EnemyChrEndPage
   inc ReloadCHRBank
   lda AreaType
   rts

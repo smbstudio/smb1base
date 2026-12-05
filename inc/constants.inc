@@ -112,16 +112,6 @@ CHR_PLAYER_EXTRA_3 = CHR_PLAYER_EXTRA_2 + $01
 CHR_PLAYER_EXTRA_4 = CHR_PLAYER_EXTRA_3 + $01
 LUIGI_BANK_OFFSET = CHR_PLAYER_EXTRA_4 + $01 - CHR_BIGMARIO
 
-; Swap the upper enemy page for the area's castle end page (toad/peach and the bowser identities).
-.macro SwapCastleEndCHR
-.local Skip
-  lda EnemyChrEndPage
-  beq Skip
-    sta EnemyChrBank+1
-    inc ReloadCHRBank
-Skip:
-.endmacro
-
 ; Metatile constants
 .global BUSH_LEFT_METATILE
 .global BUSH_MIDDLE_METATILE

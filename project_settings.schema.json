@@ -1444,7 +1444,7 @@
         "always": {"$ref": "#/$defs/chrFeatureList", "description": "Every area"},
         "flagpole": {"$ref": "#/$defs/chrFeatureList", "description": "Areas with a flagpole or castle star flag"},
         "vine_block": {"$ref": "#/$defs/chrFeatureList", "description": "Areas with a vine block"},
-        "bowser_end": {"$ref": "#/$defs/chrFeatureList", "description": "Castle ends, after the castle end CHR swap (besides the world's Bowser identity and retainer)"}
+        "bowser_end": {"$ref": "#/$defs/chrFeatureList", "description": "Areas with the axe (besides the world's Bowser identity and retainer)"}
       }
     },
     "object_defaults": {
