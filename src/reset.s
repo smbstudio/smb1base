@@ -80,6 +80,9 @@ FinializeMarioInit:
   sta PPUMASK            ;turn off clipping for OAM and background
   farcall MoveAllSpritesOffscreen
   farcall InitializeNameTables     ;initialize both name tables
+.if ::MAPPER_MMC3
+  jsr RunOAMDMAOnce
+.endif
   inc DisableScreenFlag        ;set flag to disable screen output
   lda Mirror_PPUCTRL
   ora #%10100000               ;enable NMIs and 8x16 sprites
@@ -89,6 +92,29 @@ FinializeMarioInit:
   ; do a jsr to the main loop so we can profile it separately
   jsr IdleLoop
 .endproc
+
+.if ::MAPPER_MMC3
+.proc RunOAMDMAOnce
+  ; If we don't run OAMDMA at least once before showing backgrounds
+  ; then the garbage data in the sprites can trip the MMC3 scanline
+  ; counter and cause early IRQ splits on the first visible frame.
+  bit PPUSTATUS
+: bit PPUSTATUS
+  bpl :-
+
+  lda #%00001000
+  sta PPUMASK
+  ldx #0
+  stx OAMADDR
+  lda #>Sprite_Data
+  sta OAM_DMA
+
+: bit PPUSTATUS
+  bpl :-
+  stx PPUMASK
+  rts
+.endproc
+.endif
 
 ;-------------------------------------------------------------------------------------
 ; Pointer based upload straight from ROM, only used for the title screen with rendering off.
