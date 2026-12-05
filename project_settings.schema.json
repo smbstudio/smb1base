@@ -332,6 +332,14 @@
       "minItems": 4,
       "maxItems": 4
     },
+    "chrFeatureList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      }
+    },
     "sprite": {
       "type": "object",
       "additionalProperties": false,
@@ -1303,6 +1311,15 @@
             },
             "description": "Other names for the same id"
           },
+          "spawns": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "description": "Other objects this one can create, by name. The build adds their CHR to every area that has this object (transitively)"
+          },
           "palette": {
             "$ref": "#/$defs/paletteIndex",
             "description": "Palette bits OR'd into every frame. The game sets them for normal enemies (ids below $15)"
@@ -1428,6 +1445,17 @@
         "id",
         "name"
       ]
+    },
+    "chr_features": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Metasprites or objects (by name) whose enemy CHR an area needs when it has the feature",
+      "properties": {
+        "always": {"$ref": "#/$defs/chrFeatureList", "description": "Every area"},
+        "flagpole": {"$ref": "#/$defs/chrFeatureList", "description": "Areas with a flagpole or castle star flag"},
+        "vine_block": {"$ref": "#/$defs/chrFeatureList", "description": "Areas with a vine block"},
+        "bowser_end": {"$ref": "#/$defs/chrFeatureList", "description": "Castle ends, after the castle end CHR swap (besides the world's Bowser identity and retainer)"}
+      }
     },
     "object_defaults": {
       "type": "object",

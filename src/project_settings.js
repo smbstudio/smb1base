@@ -454,15 +454,16 @@ function checkMetasprites(r, options) {
     // vram 5 is the mouse CHR, without mouse support these take no ID
     const mouse = (Array.isArray(entry.sprites) && entry.sprites.some(s => s?.vram === 5)) || field("vram").value === 5;
     if (!options.USE_MOUSE_SUPPORT && mouse) return;
-    // Only the tools read chr, but a typo should still be reported
-    field("chr", "enemies").oneOf(["enemies", "castle", "castle_end"]);
+    // Only the tools and the enemy CHR report read chr, but a typo should still be reported
+    const chr = field("chr", "enemies");
+    chr.oneOf(["enemies", "castle", "castle_end"]);
 
     const slot = { name, left: null, right: null, bank: 0xff, playerVram: false };
     if (kinds[0] === "duplicate") {
       const original = byName.get(entry.duplicate);
       m.at("duplicate").check(original, `${JSON.stringify(entry.duplicate)} is not an earlier metasprite`);
       Object.assign(slot, { left: original.left, right: original.right, bank: original.bank, playerVram: original.playerVram,
-        duplicate: entry.duplicate });
+        sprites: original.sprites, duplicate: entry.duplicate });
     } else if (kinds.length) {
       const palette = field("palette").int(0, 3);
       const vram = field("vram", 0).int(0, 7);
@@ -484,6 +485,8 @@ function checkMetasprites(r, options) {
         return { tile: value, vram: spriteVram, attr, x, y };
       }, { min: 1, max: 64 });
       slot.playerVram = sprites.every(s => s.vram === 0);
+      // For the enemy CHR needs
+      slot.sprites = sprites.map(s => ({ ...s, chr: chr.value }));
       // Offsets apply after mirroring, so both directions are shifted the same way
       const place = list => list.map(s => ({ ...s, y: (s.y + yOffset) & 0xff, x: (s.x + xOffset) & 0xff }));
       slot.right = `MetaspriteData_${name}_RIGHT`;
@@ -764,6 +767,105 @@ function generateSettings(a, settings) {
     });
   }
   globalThis.settingsDerived = derived;
+  globalThis.settingsValues = settings;
+}
+
+// create a report of what enemies went where for debugging.
+function enemyChrBuildReport(a, settings, derived, files) {
+  const sheet = new Uint8Array(0x4000);
+  sheet.set(files.enemies.subarray(0, 0x800), 0);
+  sheet.set(files.castle.subarray(0, 0xc00), 0x800);
+  const BASE = { enemies: 0, castle: 64, castle_end: 64 };
+  const cellOf = s => s.vram === 2 ? BASE[s.chr] + (s.tile >> 1)
+    : s.vram === 3 ? (s.chr === "castle_end" ? 128 : BASE[s.chr] + 32) + (s.tile >> 1) : null;
+  const metaspriteCells = enemyChrMetaspriteCells(derived.metasprites, cellOf);
+  // VINE_TILE_1/2 in metasprite.s, until the vine gets metasprites
+  metaspriteCells.set("VINE_TILE_1", [cellOf({ vram: 3, chr: "enemies", tile: 0x28 })]);
+  metaspriteCells.set("VINE_TILE_2", [cellOf({ vram: 3, chr: "enemies", tile: 0x2a })]);
+  const cellName = c => c < 64 ? `enemies ${c}` : c < 128 ? `castle ${c - 64}` : `castle_end ${c - 96}`;
+
+  const objects = settings.objects;
+  const objectFrames = new Map(objects.map(o => {
+    const start = derived.objectRows[o.id].frameStart;
+    const end = derived.objectRows[o.id + 1]?.frameStart ?? derived.objectFrames.length;
+    return [o.name, derived.objectFrames.slice(start, end).map(f => derived.metasprites[f.metasprite].name)];
+  }));
+  const objectCells = enemyChrObjectCells(objectFrames, metaspriteCells);
+  const closure = enemyChrSpawnClosure(objects);
+  const nameOfId = id => {
+    const o = objects.find(o => o.id === id);
+    if (!o) throw new Error(`enemy CHR: the level data uses object id $${id.toString(16)}, which project_settings.json does not have`);
+    return o.name;
+  };
+  const byBehavior = name => objects.find(o => o.behavior === name);
+  const retainer = byBehavior("retainer");
+  // RunRetainerObj: Peach from FINAL_WORLD on, Toad before
+  const identities = files.collision.match(/^BowserIdentities:\s*\n((?:[ \t]*\.byte[^\n]*\n)+)/m)[1]
+    .match(/\.byte\s+\w+/g).map(s => s.split(/\s+/)[1]);
+  const end = {
+    boss: byBehavior("bowser").name, retainerObject: retainer.name, identities,
+    retainers: identities.map((_, w) => retainer.states[w >= derived.constants.FINAL_WORLD ? "peach" : "toad"].frames[0]),
+  };
+
+  let areas;
+  if (derived.constants.LEVEL_FORMAT_LDTK) {
+    const behavior = [];
+    for (const m of settings.metatiles) behavior[m.id] = m.behavior;
+    areas = enemyChrLdtkAreas(JSON.parse(files.ldtk), behavior, nameOfId);
+  } else {
+    const lib = vanillaLoad(files);
+    const ptrs = vanillaAllAreas(lib);
+    const edges = ptrs.flatMap(ptr => vanillaDecodeArea(lib, ptr).links.map(l => ({ from: ptr, to: l.area, world: l.world })));
+    const reach = enemyChrReachWorlds(vanillaLevelSequence(lib), edges);
+    areas = ptrs.map(ptr => {
+      const worlds = [...(reach.get(ptr) ?? [])].sort((x, y) => x - y);
+      const name = `${vanillaAreaLabels(lib, ptr).area} ($${ptr.toString(16).padStart(2, "0")})`;
+      return { name, type: vanillaAreaType(ptr), worlds: worlds.map(world =>
+        ({ world, ...enemyChrVanillaAreaObjects(vanillaDecodeArea(lib, ptr, { world }), nameOfId) })) };
+    });
+  }
+  const needs = enemyChrAreaNeeds({ areas, objectCells, closure, features: settings.chr_features ?? {}, metaspriteCells, end });
+
+  const sameArt = (x, y) => sheet.subarray(x * 32, x * 32 + 32).every((b, i) => b === sheet[y * 32 + i]);
+  const problems = [];
+  let byArt = 0;
+  if (!derived.constants.LEVEL_FORMAT_LDTK) {
+    needs.forEach((n, i) => n.phases.forEach((phase, pi) => {
+      const base = areas[i].type === 3 ? 64 : 0;
+      for (const [obj, cells] of Object.entries(phase.objects)) {
+        for (const c of cells) {
+          const pos = c < 64 ? c : c < 128 ? c - 64 : c - 96;
+          const old = pi === 1 && base === 64 && pos >= 32 ? 96 + pos : base + pos;
+          if (c === old) continue;
+          if (sameArt(c, old)) { byArt++; continue; }
+          problems.push(`${n.name}${pi ? " castle end" : ""}: ${obj} needs ${cellName(c)}, the old page has ${cellName(old)}`);
+        }
+      }
+    }));
+  }
+  if (problems.length) {
+    throw new Error(`enemy CHR: needs outside the CHR the area loads today (a dependency rule is missing?):\n  ${problems.join("\n  ")}`);
+  }
+
+  const lines = [`Enemy CHR needs (${derived.constants.LEVEL_FORMAT_LDTK ? "ldtk" : "vanilla"} levels)`,
+    "Cells: enemies 0-63, castle 64-127, castle_end 128-159", ""];
+  needs.forEach((n, i) => {
+    const features = [...new Set(areas[i].worlds.flatMap(w => [...w.features]))].sort();
+    const worlds = n.worlds.length ? n.worlds.map(w => w + 1).join(",") : "none (unreachable)";
+    const counts = n.phases.map(p => new Set(Object.values(p.objects).flat()).size);
+    lines.push(`${n.name}: worlds ${worlds}, ${counts.map((c, pi) => `${pi ? "Q" : "P"} ${c}`).join(", ")} cells` +
+      (features.length ? `, features ${features.join(" ")}` : ""));
+    n.phases.forEach((p, pi) => lines.push(`  ${pi ? "Q" : "P"}: ` +
+      Object.entries(p.objects).map(([obj, cells]) => `${obj} ${cells.length}`).join(", ")));
+  });
+  if (!derived.constants.LEVEL_FORMAT_LDTK) {
+    lines.push("", `Old page check passed. ${byArt} cell uses only match the old page by art`);
+  }
+  lines.push("", enemyChrPack({ sheet, needs }).report);
+  const text = new TextEncoder().encode(lines.join("\n"));
+  a.segment("ENEMY_CHR_REPORT");
+  a.org(0);
+  a.byte(Array.from(text));
 }
 
 // This is the exception. Everywhere else exports global ASM constants, but for the metasprite data it was just

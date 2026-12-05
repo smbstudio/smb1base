@@ -231,10 +231,201 @@ function enemyChrPack({ sheet, needs, pinned = {}, capacity = 64 }) {
   return { cells, slotOfCell, pages, areaPages, report };
 }
 
+// Vanilla area objects that create an object (ids from project_settings.json objects)
+const ENEMY_CHR_VANILLA_ENTITY_OBJECTS = { cannon: 0x33, piranha_plant: 0x0d, jumpspring: 0x32 };
+const ENEMY_CHR_VANILLA_FRENZY_OBJECTS = { fly_cheep_cheep: 0x14, bullet_bill_or_cheep_cheep: 0x17, stop: 0x18 };
+const ENEMY_CHR_VANILLA_FEATURES = { flagpole: "flagpole", star_flag: "flagpole", axe: "bowser_end" };
+const ENEMY_CHR_VANILLA_GROUP = { goomba: 0x06, green_koopa: 0x00 };
+// A Spiny ($12) in the enemy data starts LakituAndSpinyHandler, which creates a Lakitu (object.s)
+const ENEMY_CHR_VANILLA_SPINY = 0x12, ENEMY_CHR_VANILLA_LAKITU = 0x11;
+// ldtkEnemyUid in ldtk_gen.js: an enemy entity's defUid is this plus the object id
+const ENEMY_CHR_LDTK_ENEMY_UID = 1000300;
+
+// mapping of name -> cells of every metasprite with sprites. 
+// cellOf(sprite) gives a sheet cell, or null for sprites outside the enemy window
+function enemyChrMetaspriteCells(metasprites, cellOf) {
+  const out = new Map();
+  for (const m of metasprites) {
+    if (!m.sprites) continue;
+    const cells = m.sprites.map(cellOf).filter(c => c !== null);
+    out.set(m.name, [...new Set(cells)].sort((a, b) => a - b));
+  }
+  return out;
+}
+
+// name -> Set of the object names it can bring on screen, itself included.
+//checks flags spawns and demote_to
+function enemyChrSpawnClosure(objects) {
+  const byName = new Map(objects.map(o => [o.name, o]));
+  const direct = o => [...(o.spawns ?? []), ...(o.demote_to !== undefined ? [o.demote_to] : [])];
+  for (const o of objects) {
+    for (const s of direct(o)) {
+      if (!byName.has(s)) throw new Error(`project_settings.json objects ${o.name}: spawns unknown object ${JSON.stringify(s)}`);
+    }
+  }
+  const out = new Map();
+  for (const o of objects) {
+    const seen = new Set([o.name]);
+    const todo = [o];
+    while (todo.length) {
+      for (const s of direct(todo.pop())) if (!seen.has(s)) { seen.add(s); todo.push(byName.get(s)); }
+    }
+    out.set(o.name, seen);
+  }
+  return out;
+}
+
+// maps name -> Set of cells from each object's metasprite names
+function enemyChrObjectCells(objectFrames, metaspriteCells) {
+  const out = new Map();
+  for (const [name, frames] of objectFrames) {
+    out.set(name, new Set(frames.flatMap(f => metaspriteCells.get(f) ?? [])));
+  }
+  return out;
+}
+
+// find which worlds can reach which subarea
+function enemyChrReachWorlds(seeds, edges) {
+  const out = new Map();
+  seeds.forEach((areas, world) => {
+    const todo = [...areas];
+    const seen = new Set();
+    while (todo.length) {
+      const a = todo.pop();
+      if (seen.has(a)) continue;
+      seen.add(a);
+      if (!out.has(a)) out.set(a, new Set());
+      out.get(a).add(world);
+      for (const e of edges) if (e.from === a && (e.world === null || e.world === world)) todo.push(e.to);
+    }
+  });
+  return out;
+}
+// build the set of objects in areas from the vanilla decoded level data
+function enemyChrVanillaAreaObjects(decoded, nameOfId) {
+  const objects = new Set(), features = new Set();
+  for (const e of decoded.enemies) {
+    if (e.kind === "group") objects.add(ENEMY_CHR_VANILLA_GROUP[e.group.enemy]);
+    else objects.add(e.id);
+    if (e.kind === "frenzy" && e.id === ENEMY_CHR_VANILLA_SPINY) objects.add(ENEMY_CHR_VANILLA_LAKITU);
+  }
+  for (const e of decoded.entities) {
+    if (e.type in ENEMY_CHR_VANILLA_ENTITY_OBJECTS) objects.add(ENEMY_CHR_VANILLA_ENTITY_OBJECTS[e.type]);
+    if (e.type === "frenzy") objects.add(ENEMY_CHR_VANILLA_FRENZY_OBJECTS[e.frenzy]);
+    if (e.type in ENEMY_CHR_VANILLA_FEATURES) features.add(ENEMY_CHR_VANILLA_FEATURES[e.type]);
+    if (e.type === "item_block" && e.vine) features.add("vine_block");
+  }
+  return { objects: new Set([...objects].map(nameOfId)), features };
+}
+
+// built the set of objects in areas from the ldtk level data
+function enemyChrLdtkAreas(project, metatileBehavior, nameOfId) {
+  const levels = project.worlds?.length ? project.worlds.flatMap(w => w.levels) : project.levels;
+  const field = (l, name) => l.fieldInstances.find(f => f.__identifier === name)?.__value;
+  const seeds = [], edges = [], info = new Map();
+  for (const l of levels) {
+    const ents = l.layerInstances.flatMap(li => li.entityInstances ?? []);
+    const layer = name => l.layerInstances.find(li => li.__identifier === name);
+    // Foreground overrides Landform per cell
+    const tiles = new Map();
+    for (const name of ["Landform", "Foreground"]) {
+      const li = layer(name);
+      for (const t of [...(li?.autoLayerTiles ?? []), ...(li?.gridTiles ?? [])]) tiles.set(`${t.px[0]},${t.px[1]}`, t.t);
+    }
+    const behaviors = new Set([...tiles.values()].map(t => metatileBehavior[t]));
+    const objects = new Set(), features = new Set();
+    for (const e of ents) {
+      if (e.__tags?.includes("enemy")) objects.add(nameOfId(e.defUid - ENEMY_CHR_LDTK_ENEMY_UID));
+      const value = name => e.fieldInstances.find(f => f.__identifier === name)?.__value;
+      if (e.__identifier === "Frenzy" && value("enable")) objects.add(value("kind"));
+      if (e.__identifier === "PipeEntrance" || e.__identifier === "FallExit") {
+        const exit = value("exit");
+        if (exit) edges.push({ from: l.iid, to: exit.levelIid, world: null });
+      }
+      // A PipeEntrance on a brick_item block is a vine
+      if (e.__identifier === "PipeEntrance" && metatileBehavior[tiles.get(`${e.px[0]},${e.px[1]}`)] === "brick_item") {
+        features.add("vine_block");
+      }
+    }
+    if (behaviors.has("flagpole")) features.add("flagpole");
+    if (behaviors.has("axe")) features.add("bowser_end");
+    const world = field(l, "world");
+    if (world >= 1) (seeds[world - 1] ??= []).push(l.iid);
+    info.set(l.iid, { name: l.identifier, objects, features });
+  }
+  const reach = enemyChrReachWorlds(seeds, edges);
+  return levels.map(l => {
+    const { name, objects, features } = info.get(l.iid);
+    const worlds = [...(reach.get(l.iid) ?? [])].sort((a, b) => a - b);
+    return { name, worlds: worlds.map(world => ({ world, objects, features })) };
+  });
+}
+
+function enemyChrAreaNeeds({ areas, objectCells, closure, features, metaspriteCells, end }) {
+  const cellsOf = name => {
+    if (objectCells.has(name)) return objectCells.get(name);
+    if (metaspriteCells.has(name)) return new Set(metaspriteCells.get(name));
+    throw new Error(`enemy CHR: ${JSON.stringify(name)} is not an object or metasprite`);
+  };
+  const expand = names => {
+    const out = new Set();
+    for (const n of names) {
+      if (!closure.has(n)) { out.add(n); continue; }
+      for (const s of closure.get(n)) out.add(s);
+    }
+    return out;
+  };
+  const add = (phase, names) => {
+    for (const n of names) {
+      if (!phase.has(n)) phase.set(n, new Set());
+      for (const c of cellsOf(n)) phase.get(n).add(c);
+    }
+  };
+  const toPhase = phase => ({
+    objects: Object.fromEntries([...phase].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([n, cells]) => [n, [...cells].sort((a, b) => a - b)])),
+  });
+
+  return areas.map(area => {
+    const p = new Map(), q = new Map();
+    let hasEnd = false;
+    for (const w of area.worlds) {
+      const wf = new Set(w.features);
+      const isEnd = wf.has("bowser_end");
+      hasEnd ||= isEnd;
+      let placed = expand(w.objects);
+      if (isEnd)
+        placed.delete(end.retainerObject);
+      add(p, placed);
+      add(p, expand(features.always ?? []));
+      for (const f of wf)
+        if (f !== "bowser_end")
+          add(p, expand(features[f] ?? []));
+      if (!isEnd) continue;
+      const identity = end.identities[w.world];
+      if (identity !== end.boss) {
+        add(q, [...placed].filter(n => n !== end.boss));
+        add(q, [identity]);
+      }
+      add(q, [end.retainers[w.world]]);
+      add(q, expand(features.always ?? []));
+      add(q, expand(features.bowser_end ?? []));
+    }
+    // drop any objects without cells
+    for (const phase of [p, q]) for (const [n, cells] of phase)
+      if (!cells.size)
+        phase.delete(n);
+    const phases = hasEnd ? [toPhase(p), toPhase(q)] : [toPhase(p)];
+    return { name: area.name, worlds: area.worlds.map(w => w.world), phases };
+  });
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     ENEMY_CHR_FLIP_H, ENEMY_CHR_FLIP_V,
     enemyChrCells, enemyChrCheckCapacity, enemyChrAssignSlots, enemyChrMergePages, enemyChrPageBytes,
     enemyChrReport, enemyChrPack,
+    enemyChrMetaspriteCells, enemyChrSpawnClosure, enemyChrObjectCells, enemyChrReachWorlds,
+    enemyChrVanillaAreaObjects, enemyChrLdtkAreas, enemyChrAreaNeeds,
   };
 }
