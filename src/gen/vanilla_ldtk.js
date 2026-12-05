@@ -8,6 +8,8 @@ const VLDTK_TOP = 32;
 // GameTimerData: setting 0 is no timer
 const VLDTK_TIMERS = [0, 400, 300, 200];
 const VLDTK_START_X = 40;
+// Header BackgroundColorCtrl 4-7, then AreaStyle 1
+const VLDTK_PALETTE_VARIANTS = { 4: "night", 5: "snow", 6: "night_snow", 7: "castle" };
 
 // Gap between levels in a world's Free layout
 const VLDTK_GAP = 2 * LDTK_GRID;
@@ -99,6 +101,11 @@ function vanillaLdtkWorlds(lib, project, ctx) {
   const worldIid = world => `00000000-0000-4000-b000-${String(world + 1).padStart(12, "0")}`;
   const entitiesByUid = new Map(defs.entities.map(def => [def.uid, def]));
   const enemyById = new Map(ctx.placeableEnemies.map(e => [e.value, entitiesByUid.get(ldtkEnemyUid(e.value))]));
+  const enemyByName = name => {
+    const e = ctx.placeableEnemies.find(e => e.name === name);
+    if (!e) throw new Error(`vanilla_ldtk: ${name} is not a placeable enemy`);
+    return entitiesByUid.get(ldtkEnemyUid(e.value));
+  };
   const enemyEnumById = id => {
     const e = ctx.enemies.find(e => e.value === id);
     if (!e) throw new Error(`vanilla_ldtk: enemy id ${id} is not in project_settings.json`);
@@ -119,6 +126,8 @@ function vanillaLdtkWorlds(lib, project, ctx) {
       identifier: main ? `W${world + 1}_${main.level}` : `Sub_${area.toString(16).padStart(2, "0")}_W${world + 1}`,
       iid: iid(), uid: 0, owner: main ? null : owner, halfwayPage: main ? main.halfwayPage : 0, start: !!main,
       layers: layerDefs.map(def => ({ def, iid: iid(), tiles: [], entities: [] })),
+      // A sub area keeps the AreaNumber of the level that leads to it
+      areaNumber: main ? main.areaNumber : owner.areaNumber,
     };
     levels.set(key, l);
     return l;
@@ -128,7 +137,7 @@ function vanillaLdtkWorlds(lib, project, ctx) {
     const prev = vl[i - 1];
     const afterIntro = prev && prev.world === e.world && prev.intro;
     const l = addLevel(e.area, e.world, afterIntro ? null : e, afterIntro && levels.get(`${prev.area}_${prev.world}`));
-    if (afterIntro) l.halfwayPage = e.halfwayPage;
+    if (afterIntro) Object.assign(l, { halfwayPage: e.halfwayPage, areaNumber: e.areaNumber });
   });
   // Map iteration visits levels added during the loop, so this follows links transitively
   for (const l of levels.values()) {
@@ -169,7 +178,7 @@ function vanillaLdtkWorlds(lib, project, ctx) {
 
   const exits = new Map();
   const pipeExit = (l, page, style) => {
-    const k = `${l.key}_${page}`;
+    const k = `${l.key}_${page}_${style}`;
     if (!exits.has(k)) {
       const y = l.decoded.header.playerEntranceCtrl;
       exits.set(k, place(l, "Entities", entDef("PipeExit"), page * VLDTK_PAGE_W + VLDTK_START_X,
@@ -192,15 +201,24 @@ function vanillaLdtkWorlds(lib, project, ctx) {
       }
     }
 
+    const ctrl = d.header.playerEntranceCtrl;
+    const startY = lib.labels.PlayerStarting_Y_Pos ? lib.labels.PlayerStarting_Y_Pos[ctrl] : 0xb0;
+    const intro = d.entities.some(e => e.type === "intro_pipe");
+    const startStyle = intro ? "autowalk_intro" : startY === 0 ? "fall_in" : "walk";
     if (l.start) {
-      const ctrl = d.header.playerEntranceCtrl;
-      const y = lib.labels.PlayerStarting_Y_Pos ? lib.labels.PlayerStarting_Y_Pos[ctrl] : 0xb0;
-      const intro = d.entities.some(e => e.type === "intro_pipe");
-      const style = intro ? "autowalk_intro" : y === 0 ? "fall_in" : "walk";
-      place(l, "Entities", entDef("Start"), VLDTK_START_X, gridY(y) * LDTK_GRID, LDTK_GRID, LDTK_GRID, { style });
+      place(l, "Entities", entDef("Start"), VLDTK_START_X, gridY(startY) * LDTK_GRID, LDTK_GRID, LDTK_GRID, { style: startStyle });
     }
+    // A death past the halfway page restarts there the same way the level starts
     if (l.halfwayPage) {
-      place(l, "Entities", entDef("Checkpoint"), l.halfwayPage * VLDTK_PAGE_W, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID);
+      place(l, "Entities", entDef("Checkpoint"), l.halfwayPage * VLDTK_PAGE_W, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID,
+        { style: startStyle });
+    }
+    // Falling off the bottom of a cloud level returns through the area link for this world
+    const cloudLink = d.header.cloudTypeOverride && d.links.find(link => link.world === l.world);
+    const fallTarget = cloudLink && levels.get(`${cloudLink.area}_${l.world}`);
+    if (fallTarget) {
+      place(l, "Entities", entDef("FallExit"), 0, (VLDTK_ROWS - 1) * LDTK_GRID, d.width * LDTK_GRID, LDTK_GRID,
+        { exit: pipeExit(fallTarget, cloudLink.entrancePage, "fall_in") });
     }
 
     const target = dest => {
@@ -239,6 +257,15 @@ function vanillaLdtkWorlds(lib, project, ctx) {
         const kind = { fly_cheep_cheep: 0x14, bullet_bill_or_cheep_cheep: 0x17, stop: 0x18 }[e.frenzy];
         place(l, "Entities", entDef("Frenzy"), e.col * LDTK_GRID, 0, LDTK_GRID, VLDTK_ROWS * LDTK_GRID,
           { kind: enemyEnumById(kind), enable: e.frenzy !== "stop" });
+      } else if (e.type === "piranha_plant" && !(l.world === 0 && l.areaNumber === 0)) {
+        // Spawned by the pipe object in vanilla. VerticalPipe skips it while WorldNumber and AreaNumber are both 0
+        place(l, "Enemies", enemyByName("PiranhaPlant"), e.x, e.y + 8 - VLDTK_TOP, LDTK_GRID, LDTK_GRID, { hardMode: false });
+      } else if (e.type === "cannon") {
+        place(l, "Enemies", enemyByName("BulletBill_CannonVar"), e.col * LDTK_GRID, e.y + 8 - VLDTK_TOP, LDTK_GRID, LDTK_GRID, { hardMode: false });
+      } else if (e.type === "whirlpool") {
+        place(l, "Entities", entDef("Whirlpool"), e.leftX, 0, e.length, VLDTK_ROWS * LDTK_GRID);
+      } else if (e.type === "jumpspring") {
+        place(l, "Enemies", enemyByName("JumpspringObject"), e.col * LDTK_GRID, e.y + 8 - VLDTK_TOP, LDTK_GRID, LDTK_GRID, { hardMode: false });
       } else if (e.type === "loop") {
         // pass: 0 for a single check, otherwise the check's place in the world 7 sequence (1-6)
         const pass = e.group === undefined ? 0 : e.group * 3 + e.part + 1;
@@ -273,6 +300,10 @@ function vanillaLdtkWorlds(lib, project, ctx) {
       timer: VLDTK_TIMERS[l.decoded.header.gameTimerSetting],
       music: l.decoded.header.cloudTypeOverride ? "cloud" : ctx.areas[l.decoded.type],
       worldBehavior: "default",
+      paletteVariant: VLDTK_PALETTE_VARIANTS[l.decoded.header.backgroundColorCtrl]
+        ?? (l.decoded.header.areaStyle === 1 ? "mushroom" : "default"),
+      // PlayerEndLevel checks the coins collected in each world's third level (Hidden1UpCoinAmts)
+      hidden1UpCoins: l.start && l.ldtkLevel === 3 ? lib.labels.Hidden1UpCoinAmts[l.world] : 0,
     };
     return {
       identifier: l.identifier, iid: l.iid, uid: l.uid, worldX, worldY, worldDepth: 0,

@@ -1,7 +1,7 @@
 // Generator side of the LDtk tooling shared by src/gen/ldtk_tools.s, src/gen/make_template.s
 
 const LDTK_VERSION = "1.5.3";
-const LDTK_ENUM_NAMES = ["MetatileBehavior", "EnemyId", "AreaType", "ScrollMode", "Music", "WorldBehavior", "EntranceStyle"];
+const LDTK_ENUM_NAMES = ["MetatileBehavior", "EnemyId", "AreaType", "ScrollMode", "Music", "WorldBehavior", "EntranceStyle", "PaletteVariant"];
 const LDTK_LANDFORM_LAYER = "Landform";
 const LDTK_BACKGROUND_AUTO_LAYER = "Background_Auto";
 const LDTK_ENEMY_LAYER = "Enemies";
@@ -16,10 +16,16 @@ const LDTK_PLACEABLE_ENEMIES = [
   "Spiny", "ShortFirebar_CW", "ShortFirebar_CWFast", "ShortFirebar_CCW", "ShortFirebar_CCWFast",
   "LongFirebar_CW", "BalancePlatformObject", "VerticalPlatformObject", "LargeLiftUpPlatformObject", "LargeLiftDownPlatformObject",
   "HorizontalPlatformObject", "DropPlatformObject", "RightPlatformObject", "SmallLiftUpPlatformObject", "SmallLiftDownPlatformObject",
-  "Bowser", "JumpspringObject", "RetainerObject",
+  "Bowser", "JumpspringObject", "RetainerObject", "BulletBill_CannonVar",
 ];
 
-const ldtkTilesetUid = (ctx, area) => 1000001 + ctx.areas.indexOf(area);
+// paletteVariant values that load BG colors over the area palette, so they get their own tileset image.
+// night only changes the backdrop color, which the level background shows through color 0.
+const LDTK_TILESET_VARIANTS = ["snow", "night_snow", "castle", "mushroom"];
+const ldtkTilesetUid = (ctx, area, variant = "default") => {
+  const v = LDTK_TILESET_VARIANTS.indexOf(variant);
+  return v < 0 ? 1000001 + ctx.areas.indexOf(area) : 1000020 + ctx.areas.indexOf(area) * LDTK_TILESET_VARIANTS.length + v;
+};
 const ldtkEnumUid = name => 1000101 + LDTK_ENUM_NAMES.indexOf(name);
 const ldtkGroupUid = setIndex => 1000201 + setIndex;
 const ldtkRuleUid = (setIndex, n) => 2000000 + setIndex * 1000 + n;
@@ -42,6 +48,7 @@ const LDTK_STATIC_ENUMS = {
   Music: ["ground", "underground", "water", "castle", "cloud", "silence"],
   WorldBehavior: ["default", "bowser", "retainer", "lakitu"],
   EntranceStyle: ["pipe_rise", "side_pipe", "vine", "fall_in", "walk", "autowalk_intro"],
+  PaletteVariant: ["default", "night", "snow", "night_snow", "castle", "mushroom"],
 };
 
 const LDTK_NES_RGB = [
@@ -117,6 +124,24 @@ function ldtkLayoutObjects(json, placeable) {
   return { layout, height: Math.ceil((y + rowHeight) / LDTK_GRID) * LDTK_GRID };
 }
 
+function ldtkLevelPalette(json, palettes, area, variant) {
+  const pal = [...palettes[variant === "castle" ? "castle" : area]];
+  const over = { snow: "day_snow", night_snow: "night_snow", mushroom: "mushroom" }[variant];
+  if (over) pal.splice(0, 4, ...json.palettes[over].map(ldtkHex));
+  else if (variant === "night") pal[0] = ldtkHex(json.palettes.bg_color_ctrl[0]);
+  else if (variant === "default") pal[0] = ldtkHex(json.area_types.find(a => a.name === area).background_color);
+  return pal;
+}
+
+// create a full list of all area + variant tilesets for showing the right tiles in the editor
+function ldtkTilesets(ctx) {
+  return ["default", ...LDTK_TILESET_VARIANTS].flatMap(variant => ctx.areas.map(area => ({
+    area, variant, name: variant === "default" ? area : `${area}_${variant}`, uid: ldtkTilesetUid(ctx, area, variant),
+  })));
+}
+
+const ldtkColorHex = color => "#" + LDTK_NES_RGB[color & 0x3f].map(c => c.toString(16).padStart(2, "0")).join("").toUpperCase();
+
 // Everything generated comes from project_settings.json
 function ldtkBuildContext(settingsText) {
   const json = JSON.parse(settingsText);
@@ -126,6 +151,8 @@ function ldtkBuildContext(settingsText) {
   // The 32 bytes of each area's palette, BG then sprites
   const palettes = Object.fromEntries(json.area_types.map(a =>
     [a.name, [...a.tile_palettes, ...a.sprite_palettes].flat().map(ldtkHex)]));
+  const levelPalettes = Object.fromEntries(areas.map(area => [area, Object.fromEntries(
+    LDTK_STATIC_ENUMS.PaletteVariant.map(v => [v, ldtkLevelPalette(json, palettes, area, v)]))]));
   const metatiles = json.metatiles.map(m => ({
     ...m, tiles: Object.fromEntries(["top_left", "top_right", "bottom_left", "bottom_right"].map(k => [k, ldtkHex(m[k])])),
   }));
@@ -141,6 +168,7 @@ function ldtkBuildContext(settingsText) {
   return {
     areas,
     palettes,
+    levelPalettes,
     metatiles,
     placeableEnemies,
     objectImages: ldtkLayoutObjects(objectsJson, placeableEnemies),
@@ -169,10 +197,10 @@ function ldtkEnumDef(ctx, name) {
   };
 }
 
-function ldtkTilesetDef(ctx, area) {
+function ldtkTilesetDef(ctx, { name, uid }) {
   return {
-    __cWid: 16, __cHei: 16, identifier: ldtkDisplayName(area).replace(/ /g, "_"), uid: ldtkTilesetUid(ctx, area),
-    relPath: `tilesets/gen_${area}.png`, embedAtlas: null, pxWid: 256, pxHei: 256, tileGridSize: 16,
+    __cWid: 16, __cHei: 16, identifier: ldtkDisplayName(name).replace(/ /g, "_"), uid,
+    relPath: `tilesets/gen_${name}.png`, embedAtlas: null, pxWid: 256, pxHei: 256, tileGridSize: 16,
     spacing: 0, padding: 0, tags: [], tagsSourceEnumUid: ldtkEnumUid("MetatileBehavior"),
     // One tile per metatile id, so a tag marks the metatile's behavior right in the LDtk tileset view
     enumTags: ctx.behaviors.map(b => ({
@@ -321,8 +349,8 @@ function ldtkEnsureEnemyLayer(project) {
 }
 
 // render the metatiles as pngs with bg as transparent to be used as the tilesets
-function ldtkRenderTileset(png, ctx, area, commonChr, areaChr) {
-  const pal = ctx.palettes[area];
+function ldtkRenderTileset(png, ctx, area, variant, commonChr, areaChr) {
+  const pal = ctx.levelPalettes[area][variant];
   const data = new Uint8Array(256 * 256 * 4);
   const tileBytes = t => {
     const src = t < 128 ? commonChr : areaChr;
@@ -433,7 +461,7 @@ const ldtkHasLegacyPrefix = name => typeof name === "string" && name.startsWith(
 // Replaces every generator-owned definition in the parsed .ldtk and leaves the rest alone.
 function ldtkApplyGenerated(project, ctx) {
   const defs = project.defs;
-  const tilesets = [...ctx.areas.map(a => ldtkTilesetDef(ctx, a)), ldtkObjectsTilesetDef(ctx)];
+  const tilesets = [...ldtkTilesets(ctx).map(t => ldtkTilesetDef(ctx, t)), ldtkObjectsTilesetDef(ctx)];
   const tilesetUids = new Set(tilesets.map(t => t.uid));
   defs.tilesets = [...tilesets, ...defs.tilesets.filter(t => !tilesetUids.has(t.uid) && !ldtkHasLegacyPrefix(t.identifier))];
   defs.enums = [...LDTK_ENUM_NAMES.map(n => ldtkEnumDef(ctx, n)),
@@ -489,6 +517,39 @@ function ldtkApplyGenerated(project, ctx) {
   return project;
 }
 
+// LDtk has no per level palette, so each level's tile layers use the tileset rendered for its areaType and
+// paletteVariant fields, and its background shows the backdrop color. Runs on every build to follow edits to
+// those fields. Returns whether anything changed.
+function ldtkApplyLevelPalettes(project, ctx) {
+  const layerDefs = new Map(project.defs.layers.map(d => [d.uid, d]));
+  const generated = new Set(ldtkTilesets(ctx).map(t => t.uid));
+  const relPaths = new Map(project.defs.tilesets.map(t => [t.uid, t.relPath]));
+  let changed = false;
+  const set = (obj, key, value) => {
+    if (obj[key] !== value) { obj[key] = value; changed = true; }
+  };
+  for (const level of [...project.levels, ...project.worlds.flatMap(w => w.levels)]) {
+    const field = name => level.fieldInstances.find(f => f.__identifier === name)?.__value;
+    const area = field("areaType");
+    if (!ctx.areas.includes(area)) continue;
+    const variant = ctx.levelPalettes[area][field("paletteVariant")] ? field("paletteVariant") : "default";
+    const color = ldtkColorHex(ctx.levelPalettes[area][variant][0]);
+    set(level, "bgColor", color);
+    set(level, "__bgColor", color);
+    const uid = ldtkTilesetUid(ctx, area, variant);
+    for (const layer of level.layerInstances) {
+      const def = layerDefs.get(layer.layerDefUid);
+      const own = def && (def.tilesetDefUid ?? def.autoTilesetDefUid);
+      // Leaves layers on tilesets the user added alone
+      if (!generated.has(own)) continue;
+      set(layer, "overrideTilesetUid", uid === own ? null : uid);
+      set(layer, "__tilesetDefUid", uid);
+      set(layer, "__tilesetRelPath", relPaths.get(uid));
+    }
+  }
+  return changed;
+}
+
 function ldtkLandformColor(index) {
   const colors = ["#8B5A2B", "#9FD3F5", "#6FBF4A", "#C9A227", "#B04FD6", "#E0504B"];
   return colors[index % colors.length];
@@ -504,7 +565,7 @@ if (typeof module !== "undefined" && module.exports) {
     LDTK_VERSION, LDTK_ENUM_NAMES, LDTK_LANDFORM_LAYER, LDTK_BACKGROUND_AUTO_LAYER, LDTK_ENEMY_LAYER, LDTK_ENEMY_TAG,
     LDTK_PLACEABLE_ENEMIES, ldtkFieldDef, ldtkEntityDef, ldtkLayerDef, ldtkLayerInstance,
     ldtkTilesetUid, ldtkEnumUid, ldtkGroupUid, ldtkRuleUid, ldtkEnemyUid,
-    ldtkParseEnemies, ldtkBuildContext, ldtkRenderTileset, ldtkRenderObjects,
-    ldtkMinimizeMasks, ldtkApplyGenerated, ldtkSerialize,
+    ldtkParseEnemies, ldtkBuildContext, ldtkTilesets, ldtkRenderTileset, ldtkRenderObjects,
+    ldtkMinimizeMasks, ldtkApplyGenerated, ldtkApplyLevelPalettes, ldtkSerialize,
   };
 }

@@ -5,14 +5,32 @@
 ; Nothing is written unless the data the outputs are generated from (metatiles, enemy ids, palettes, BG chr,
 ; generator code) differs from the hash in build/ldtk_tools.stamp, or a tileset image is missing. Delete the
 ; stamp to force a rebuild. Generated definitions use reserved UIDs.
+; Each level's tileset and background color follow its areaType and paletteVariant fields: the .ldtk is
+; rewritten whenever those were edited, even if everything else is up to date.
 ; Each output file needs its own segment here so the file list is static. To add an area type,
-; add a segment, a name in TILESET_AREAS below and an entry in .gitignore.
+; add a segment for it and each paletteVariant tileset (ldtkTilesets) and a name in TILESET_AREAS below.
 
 .segment "LDTK_PROJECT"       :mem 0 :size $4000000 :off 0 :out "levels/project.ldtk"
 .segment "TILESET_WATER"      :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_water.png"
 .segment "TILESET_GROUND"     :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_ground.png"
 .segment "TILESET_UNDERGROUND" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_underground.png"
 .segment "TILESET_CASTLE"     :mem 0 :size $20000  :off 0 :out "levels/tilesets/gen_castle.png"
+.segment "TILESET_WATER_SNOW"       :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_water_snow.png"
+.segment "TILESET_GROUND_SNOW"      :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_ground_snow.png"
+.segment "TILESET_UNDERGROUND_SNOW" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_underground_snow.png"
+.segment "TILESET_CASTLE_SNOW"      :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_castle_snow.png"
+.segment "TILESET_WATER_NIGHT_SNOW" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_water_night_snow.png"
+.segment "TILESET_GROUND_NIGHT_SNOW" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_ground_night_snow.png"
+.segment "TILESET_UNDERGROUND_NIGHT_SNOW" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_underground_night_snow.png"
+.segment "TILESET_CASTLE_NIGHT_SNOW" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_castle_night_snow.png"
+.segment "TILESET_WATER_CASTLE"     :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_water_castle.png"
+.segment "TILESET_GROUND_CASTLE"    :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_ground_castle.png"
+.segment "TILESET_UNDERGROUND_CASTLE" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_underground_castle.png"
+.segment "TILESET_CASTLE_CASTLE"    :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_castle_castle.png"
+.segment "TILESET_WATER_MUSHROOM"   :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_water_mushroom.png"
+.segment "TILESET_GROUND_MUSHROOM"  :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_ground_mushroom.png"
+.segment "TILESET_UNDERGROUND_MUSHROOM" :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_underground_mushroom.png"
+.segment "TILESET_CASTLE_MUSHROOM"  :mem 0 :size $20000 :off 0 :out "levels/tilesets/gen_castle_mushroom.png"
 .segment "TILESET_OBJECTS"    :mem 0 :size $40000  :off 0 :out "levels/tilesets/gen_objects.png"
 .segment "STAMP"              :mem 0 :size $100    :off 0 :out "build/ldtk_tools.stamp"
 
@@ -70,16 +88,20 @@ const chr = [...["common", ...ctx.areas].map(name => "bg_" + name), "sprites_mis
 const code = [landformsource, chrtoolssource, ldtkgensource].map(f => f.text.replace(/\r/g, ""));
 const hash = hashText(JSON.stringify([ctx, chr, code]));
 
+const tilesets = ldtkTilesets(ctx);
 const upToDate = stampfiles.some(f => f.text.trim() === hash) &&
-  [...ctx.areas, "objects"].every(name => tilesetfiles.some(f => f.path.endsWith("gen_" + name + ".png")));
+  [...tilesets.map(t => t.name), "objects"].every(name => tilesetfiles.some(f => f.path.endsWith("gen_" + name + ".png")));
 
 // js65 leaves the output file of an empty segment untouched
-if (!upToDate) {
-  const project = ldtkApplyGenerated(JSON.parse(ldtkfile.text), ctx);
+const project = JSON.parse(ldtkfile.text);
+if (!upToDate) ldtkApplyGenerated(project, ctx);
+if (ldtkApplyLevelPalettes(project, ctx) || !upToDate) {
   emitBytes("LDTK_PROJECT", new TextEncoder().encode(ldtkSerialize(project)));
-  for (const area of ctx.areas) {
-    const image = ldtkRenderTileset(png, ctx, area, chrBytes("bg_common"), chrBytes("bg_" + area));
-    emitBytes("TILESET_" + area.toUpperCase(), image);
+}
+if (!upToDate) {
+  for (const t of tilesets) {
+    const image = ldtkRenderTileset(png, ctx, t.area, t.variant, chrBytes("bg_common"), chrBytes("bg_" + t.area));
+    emitBytes("TILESET_" + t.name.toUpperCase(), image);
   }
   emitBytes("TILESET_OBJECTS", ldtkRenderObjects(png, ctx,
     { misc: chrBytes("sprites_misc"), enemies: chrBytes("sprites_enemies"), castle: chrBytes("sprites_castle") }));

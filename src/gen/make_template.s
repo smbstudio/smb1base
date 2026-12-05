@@ -32,7 +32,7 @@ const GROUND_TILESET = ldtkTilesetUid(ctx, "ground");
 const GROUND_PATH = "tilesets/gen_ground.png";
 const UID = { Entities: 1, Foreground: 2, Landform: 3, Background: 5, [LDTK_BACKGROUND_AUTO_LAYER]: 6, level: 500 };
 const ENT = {};
-["PipeEntrance", "PipeExit", "Text", "LoopTrigger", "Checkpoint", "Start", "Frenzy", "ScrollLock"].forEach((n, i) => { ENT[n] = 11 + i; });
+["PipeEntrance", "PipeExit", "Text", "LoopTrigger", "Checkpoint", "Start", "Frenzy", "ScrollLock", "Whirlpool", "FallExit"].forEach((n, i) => { ENT[n] = 11 + i; });
 
 let nextFieldUid = 101;
 const field = (identifier, kind, opts = {}) => ldtkFieldDef(identifier, nextFieldUid++, kind,
@@ -50,10 +50,15 @@ const entities = [
   entity("Text", "#C9A227", [field("tileX", "Int", { default: 0, min: 0 }),
     field("tileY", "Int", { default: 0, min: 0 }), field("text", "String")], trigger),
   entity("LoopTrigger", "#B04FD6", [field("rewind", "Int", { default: 512 }), field("pass", "Int", { default: 0 })], trigger),
-  entity("Checkpoint", "#F5C542", [], trigger),
+  // style: how the player enters when restarting here
+  entity("Checkpoint", "#F5C542", [field("style", "gen_EntranceStyle", { default: "walk" })], trigger),
   entity("Start", "#3D8BFD", [field("style", "gen_EntranceStyle")]),
   entity("Frenzy", "#FF8C42", [field("kind", "gen_EnemyId"), field("enable", "Bool", { default: true })], trigger),
   entity("ScrollLock", "#7F7F7F", [field("lock", "Bool", { default: true })], trigger),
+  // The box is the whirlpool's horizontal extent
+  entity("Whirlpool", "#1E6FD9", [], trigger),
+  // Falling into the box (the bottom row of a cloud level) leaves through exit
+  entity("FallExit", "#8FD3FF", [field("exit", "EntityRef", { nullable: true })], trigger),
 ];
 
 const levelFields = [
@@ -65,6 +70,9 @@ const levelFields = [
   [field("timer", "Int", { default: 400 }), 400],
   [field("music", "gen_Music", { default: "ground" }), "ground"],
   [field("worldBehavior", "gen_WorldBehavior", { default: "default" }), "default"],
+  [field("paletteVariant", "gen_PaletteVariant", { default: "default" }), "default"],
+  // Coins needed in this level for the hidden 1-up in the next one. 0: this level doesn't award it
+  [field("hidden1UpCoins", "Int", { default: 0, min: 0 }), 0],
 ];
 
 const layerDef = (identifier, type, extra) => ldtkLayerDef(identifier, UID[identifier], type, extra);
@@ -162,6 +170,7 @@ const vanillaLib = vanillaLoad({ level: levelvanillafile.text, levelCommon: leve
 // One LDtk world per game world. The project wide layout fields are null in multi world projects.
 project.worlds = vanillaLdtkWorlds(vanillaLib, project, ctx);
 vanillaLdtkLandforms(project, ctx);
+ldtkApplyLevelPalettes(project, ctx);
 project.levels = [];
 project.flags.push("MultiWorlds");
 Object.assign(project, { worldLayout: null, worldGridWidth: null, worldGridHeight: null,
