@@ -227,7 +227,6 @@ const TABLES = [
   table("ENEMY_CHR_AREA", "ENEMY_CHR_AREA_COUNT", d => d.enemyChr.areaRows, {
     LOWER: r => enemyChrPage(r.lower),
     UPPER: r => enemyChrPage(r.upper),
-    END: r => r.end === null ? 0 : enemyChrPage(r.end),
   }, {
     CHR_ENEMY_PAGE_COUNT: d => d.enemyChr.pack.pages.length,
     ENEMY_CHR_VINE_SLOT_1: () => ENEMY_CHR_FIXED.MISC_VINE_1,

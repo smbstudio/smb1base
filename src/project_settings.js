@@ -834,18 +834,16 @@ function enemyChrBuild(settings, derived, files) {
   needs.forEach((n, i) => {
     const features = [...new Set(areas[i].worlds.flatMap(w => [...w.features]))].sort();
     const worlds = n.worlds.length ? n.worlds.map(w => w + 1).join(",") : "none (unreachable)";
-    const counts = n.phases.map(p => new Set(Object.values(p.objects).flat()).size);
-    lines.push(`${n.name}: worlds ${worlds}, ${counts.map((c, pi) => `${pi ? "Q" : "P"} ${c}`).join(", ")} cells` +
-      (features.length ? `, features ${features.join(" ")}` : ""));
-    n.phases.forEach((p, pi) => lines.push(`  ${pi ? "Q" : "P"}: ` +
-      Object.entries(p.objects).map(([obj, cells]) => `${obj} ${cells.length}`).join(", ")));
+    const count = new Set(Object.values(n.objects).flat()).size;
+    lines.push(`${n.name}: worlds ${worlds}, ${count} cells` + (features.length ? `, features ${features.join(" ")}` : ""));
+    lines.push("  " + Object.entries(n.objects).map(([obj, cells]) => `${obj} ${cells.length}`).join(", "));
   });
   lines.push("", `Fixed: ${Object.entries(ENEMY_CHR_FIXED).map(([n, s]) => `${n} slot ${s}`).join(", ")}`);
   if (unused.length) lines.push(`Warning: no area loads these metasprites, they point at slot 0: ${unused.join(", ")}`);
   lines.push("", pack.report);
 
   const index = enemyChrVanillaIndex(ptrs);
-  const areaRows = Array.from({ length: index.count }, () => ({ lower: 0, upper: 0, end: null }));
+  const areaRows = Array.from({ length: index.count }, () => ({ lower: 0, upper: 0 }));
   pack.areaPages.forEach((p, i) => { areaRows[index.index[i]] = p; });
   return { sheet, pack, base: index.base, areaRows, report: lines.join("\n") };
 }

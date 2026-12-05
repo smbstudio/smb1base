@@ -47,9 +47,9 @@ function enemyChrCells(sheet, exactOnly = new Set()) {
   return { canon, flip };
 }
 
-function enemyChrPhaseCells(phase, canon) {
+function enemyChrAreaCells(need, canon) {
   const set = new Set();
-  for (const cells of Object.values(phase.objects)) for (const c of cells) set.add(canon[c]);
+  for (const cells of Object.values(need.objects)) for (const c of cells) set.add(canon[c]);
   return set;
 }
 
@@ -67,7 +67,7 @@ function enemyChrCheckCapacity(needSets, capacity) {
 
 // DSatur graph coloring algorithm. We are searching for a good packing of metasprites into
 // the CHR windows such that we don't have overlapping tiles in an area.
-function enemyChrAssignSlots(needSets, pinned, upperOnly, capacity) {
+function enemyChrAssignSlots(needSets, pinned, capacity) {
   const adj = new Map();
   const node = c => { if (!adj.has(c)) adj.set(c, new Set()); return adj.get(c); };
   for (const c of pinned.keys()) node(c);
@@ -106,7 +106,7 @@ function enemyChrAssignSlots(needSets, pinned, upperOnly, capacity) {
     let slot = -1;
     // Least-used first so cells that never meet spread out while there is room, which is what lets
     // different areas' pages line up and merge.
-    for (let s = upperOnly.has(best) ? capacity / 2 : 0; s < capacity; s++) {
+    for (let s = 0; s < capacity; s++) {
       if (!blocked.has(s) && (slot < 0 || used[s] < used[slot])) slot = s;
     }
     if (slot < 0) failed.push(best);
@@ -164,10 +164,7 @@ function enemyChrReport(pages, areaPages, areaCounts) {
       p.cells.map(c => c === null ? "----" : enemyChrCellName(c)).join(" "));
   });
   lines.push("");
-  areaPages.forEach((a, i) => {
-    const end = a.end === null ? "" : ` end ${a.end}`;
-    lines.push(`${a.name}: lower ${a.lower} upper ${a.upper}${end}, ${areaCounts[i].join(" / ")} cells`);
-  });
+  areaPages.forEach((a, i) => lines.push(`${a.name}: lower ${a.lower} upper ${a.upper}, ${areaCounts[i]} cells`));
   return lines.join("\n") + "\n";
 }
 
@@ -176,16 +173,11 @@ function enemyChrPack({ sheet, needs, pinned = {}, capacity = 64 }) {
   const cells = enemyChrCells(sheet, new Set(Object.keys(pinned).map(Number)));
   const { canon } = cells;
 
-  const needSets = [];
-  const upperOnly = new Set();
-  const phaseSets = needs.map(n => n.phases.map((ph, pi) => {
-    const set = enemyChrPhaseCells(ph, canon);
+  const needSets = needs.map(n => {
     const objects = {};
-    for (const [obj, list] of Object.entries(ph.objects)) objects[obj] = new Set(list.map(c => canon[c]));
-    needSets.push({ name: pi ? `${n.name} (castle end)` : n.name, cells: set, objects });
-    return set;
-  }));
-  phaseSets.forEach(([p, q]) => { if (q) for (const c of q) if (!p.has(c)) upperOnly.add(c); });
+    for (const [obj, list] of Object.entries(n.objects)) objects[obj] = new Set(list.map(c => canon[c]));
+    return { name: n.name, cells: enemyChrAreaCells(n, canon), objects };
+  });
   enemyChrCheckCapacity(needSets, capacity);
 
   const pinnedCanon = new Map();
@@ -197,7 +189,7 @@ function enemyChrPack({ sheet, needs, pinned = {}, capacity = 64 }) {
     }
     pinnedCanon.set(c, slot);
   }
-  const slotOf = enemyChrAssignSlots(needSets, pinnedCanon, upperOnly, capacity);
+  const slotOf = enemyChrAssignSlots(needSets, pinnedCanon, capacity);
 
   const toMap = (set, base) => {
     const m = new Array(half).fill(null);
@@ -207,27 +199,21 @@ function enemyChrPack({ sheet, needs, pinned = {}, capacity = 64 }) {
     }
     return m;
   };
-  const lowerMaps = [], upperMaps = [], upperOwner = [];
-  phaseSets.forEach(([p, q], i) => {
-    lowerMaps.push(toMap(q ? new Set([...p, ...q]) : p, 0));
-    upperMaps.push(toMap(p, half));
-    upperOwner.push([i, "upper"]);
-    if (q) { upperMaps.push(toMap(q, half)); upperOwner.push([i, "end"]); }
-  });
-  const lower = enemyChrMergePages(lowerMaps);
-  const upper = enemyChrMergePages(upperMaps);
+  const lower = enemyChrMergePages(needSets.map(n => toMap(n.cells, 0)));
+  const upper = enemyChrMergePages(needSets.map(n => toMap(n.cells, half)));
   const pages = [
     ...lower.pages.map(c => ({ half: "lower", cells: c })),
     ...upper.pages.map(c => ({ half: "upper", cells: c })),
   ];
-  const areaPages = needs.map((n, i) => ({ name: n.name, lower: lower.index[i], upper: null, end: null }));
-  upperOwner.forEach(([i, field], m) => { areaPages[i][field] = lower.pages.length + upper.index[m]; });
+  const areaPages = needs.map((n, i) => ({
+    name: n.name, lower: lower.index[i], upper: lower.pages.length + upper.index[i],
+  }));
 
   const slotOfCell = canon.map((c, k) => slotOf.has(c) ? { slot: slotOf.get(c), flip: cells.flip[k] } : null);
   for (const k of Object.keys(pinned)) {
     if (slotOfCell[k].flip !== 0) throw new Error(`Enemy CHR: pinned cell ${enemyChrCellName(+k)} got a flip`);
   }
-  const report = enemyChrReport(pages, areaPages, phaseSets.map(sets => sets.map(s => s.size)));
+  const report = enemyChrReport(pages, areaPages, needSets.map(n => n.cells.size));
   return { cells, slotOfCell, pages, areaPages, report };
 }
 
@@ -382,48 +368,35 @@ function enemyChrAreaNeeds({ areas, objectCells, closure, features, metaspriteCe
     }
     return out;
   };
-  const add = (phase, names) => {
+  const add = (need, names) => {
     for (const n of names) {
-      if (!phase.has(n)) phase.set(n, new Set());
-      for (const c of cellsOf(n)) phase.get(n).add(c);
+      if (!need.has(n)) need.set(n, new Set());
+      for (const c of cellsOf(n)) need.get(n).add(c);
     }
   };
-  const toPhase = phase => ({
-    objects: Object.fromEntries([...phase].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([n, cells]) => [n, [...cells].sort((a, b) => a - b)])),
-  });
 
   return areas.map(area => {
-    const p = new Map(), q = new Map();
-    let hasEnd = false;
+    const need = new Map();
     for (const w of area.worlds) {
       const wf = new Set(w.features);
-      const isEnd = wf.has("bowser_end");
-      hasEnd ||= isEnd;
-      let placed = expand(w.objects);
-      if (isEnd)
+      const placed = expand(w.objects);
+      // The axe area also loads the world's fake Bowser identity and its retainer, all at once.
+      // If that ever overflows one area's CHR, swap the enemy pages when bowser is loaded instead.
+      // or just make some general "swap CHR banks" tag or something we'll figure it out.
+      if (wf.has("bowser_end")) {
         placed.delete(end.retainerObject);
-      add(p, placed);
-      add(p, expand(features.always ?? []));
-      for (const f of wf)
-        if (f !== "bowser_end")
-          add(p, expand(features[f] ?? []));
-      if (!isEnd) continue;
-      const identity = end.identities[w.world];
-      if (identity !== end.boss) {
-        add(q, [...placed].filter(n => n !== end.boss));
-        add(q, [identity]);
+        if (end.identities[w.world] !== end.boss) add(need, [end.identities[w.world]]);
+        add(need, [end.retainers[w.world]]);
       }
-      add(q, [end.retainers[w.world]]);
-      add(q, expand(features.always ?? []));
-      add(q, expand(features.bowser_end ?? []));
+      add(need, placed);
+      add(need, expand(features.always ?? []));
+      for (const f of wf) add(need, expand(features[f] ?? []));
     }
     // drop any objects without cells
-    for (const phase of [p, q]) for (const [n, cells] of phase)
-      if (!cells.size)
-        phase.delete(n);
-    const phases = hasEnd ? [toPhase(p), toPhase(q)] : [toPhase(p)];
-    return { name: area.name, worlds: area.worlds.map(w => w.world), phases };
+    for (const [n, cells] of need) if (!cells.size) need.delete(n);
+    const objects = Object.fromEntries([...need].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([n, cells]) => [n, [...cells].sort((a, b) => a - b)]));
+    return { name: area.name, worlds: area.worlds.map(w => w.world), objects };
   });
 }
 

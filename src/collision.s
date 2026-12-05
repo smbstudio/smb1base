@@ -783,11 +783,6 @@ HurtBowser:
           ldy WorldNumber            ;use world number as offset
           lda BowserIdentities,y     ;get enemy identifier to replace bowser with
           sta Enemy_ID,x             ;set as new enemy identifier
-          cmp #Bowser ; don't switch out of bowsers graphics if its the real bowser
-          beq :+
-          ; changes just the second 1kb bank for the sprites to bring in the extra identity sprites
-          SwapCastleEndCHR
-:
 
           ; Clear out the rear of bowser
           ldy DuplicateObj_Offset
