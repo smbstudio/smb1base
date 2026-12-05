@@ -105,8 +105,8 @@ _COMMON_DEFINE_SEGMENTS = 1
 
 .incbin "chr/sprites_misc.chr"
 
-; 1kb page: CHR_SPR_EXTRA
-.incbin "chr/sprites_enemies.chr", $800, $400
+; holding space for CHR_SPR_EXTRA if you intended to increase the number of mario animations 
+.res $400
 ; 1kb page: CHR_SPR_MOUSE
 .incbin "chr/sprites_mouse.chr"
 

@@ -40,6 +40,7 @@ details[open] { padding-bottom: 8px; }
 #picker .swatch { width: 34px; height: 28px; }
 .tiles-grid { display: grid; grid-template-columns: repeat(8, max-content); gap: 2px; margin-top: 8px; }
 .tiles-grid.bg { grid-template-columns: repeat(16, max-content); }
+.tiles-grid.sheet { grid-template-columns: repeat(16, max-content); max-height: 420px; overflow: auto; }
 .tile-choice { display: flex; padding: 2px; }
 .tile-choice.current { outline: 3px solid var(--accent); }
 .sprites-grid { display: grid; grid-template-columns: repeat(5, 130px); gap: 4px; max-height: 360px; overflow: auto; padding: 4px; }

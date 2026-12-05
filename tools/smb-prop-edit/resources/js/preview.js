@@ -4,7 +4,7 @@
 const CHR_FILES = [
   "bg_common", "bg_water", "bg_ground", "bg_underground", "bg_castle",
   "sprites_mario", "sprites_mario_extra", "sprites_luigi", "sprites_luigi_extra",
-  "sprites_misc", "sprites_enemies", "sprites_castle", "sprites_mouse",
+  "sprites_misc", "sprites_enemy_sheet", "sprites_mouse",
 ];
 // Each player bank has the same 1 KB page in both characters' sheets.
 const PLAYER_CHR_BANKS = {
@@ -20,7 +20,6 @@ const PLAYER_CHR_BANKS = {
 
 let gfx;                 // functions shared with the LDtk generator
 let chr = {};
-let chrBankDefines;
 let previewArea = "ground";
 let previewOverride = "";
 
@@ -38,29 +37,6 @@ const OVERRIDES = {
 function loadGraphics(chrToolsSource, ldtkSource) {
   gfx = new Function(chrToolsSource + "\n" + ldtkSource +
     "\nreturn { rgb: LDTK_NES_RGB, decode: decodeTile, sprites: ldtkObjectSprites, flipH: SPR_FLIP_H, flipV: SPR_FLIP_V,\n      name: ldtkMetaspriteName, objectFrame: ldtkObjectFrame };")();
-}
-
-// Read the sequential CHR assignments so numeric bank references use the same layout as the ROM.
-function readChrBankDefines(source) {
-  const defines = Object.create(null);
-  for (const [, name, expression] of source.matchAll(/^(CHR_\w+|LUIGI_BANK_OFFSET)\s*=\s*([^;\r\n]+)/gm)) {
-    let total = 0;
-    let sign = 1;
-    for (const term of expression.trim().split(/\s*([+-])\s*/)) {
-      if (term === "+" || term === "-") {
-        sign = term === "+" ? 1 : -1;
-      } else {
-        const value = /^\$[\da-f]+$/i.test(term) ? hexValue(term) : /^\d+$/.test(term) ? Number(term) : defines[term];
-        if (!Number.isInteger(value)) throw new Error(`inc/constants.inc: cannot read CHR bank ${name}`);
-        total += sign * value;
-      }
-    }
-    defines[name] = total;
-  }
-  if ([...Object.keys(PLAYER_CHR_BANKS), "LUIGI_BANK_OFFSET"].some(name => !Number.isInteger(defines[name]))) {
-    throw new Error("inc/constants.inc: missing player CHR bank constants");
-  }
-  return defines;
 }
 
 const hexValue = s => parseInt(String(s).replace("$", ""), 16);
@@ -147,49 +123,36 @@ function metatileImage(m) {
   return image;
 }
 
-// The CHR file and 1KB page within it mapped into a sprite window. chrSet is the "chr" of a metasprite.
-function playerBankName(bank) {
-  if (Number.isInteger(bank)) return Object.keys(PLAYER_CHR_BANKS).find(name => chrBankDefines[name] === bank);
-  return Object.hasOwn(PLAYER_CHR_BANKS, bank) ? bank : undefined;
-}
+const playerBankName = bank => Object.hasOwn(PLAYER_CHR_BANKS, bank) ? bank : undefined;
 
-function spriteSource(vram, bank, chrSet, character = "mario") {
+
+function spriteSource(vram, bank, character = "mario") {
   if (vram === 0) {
     // Other objects sharing the player window preview with the boot bank.
     const { file, page } = PLAYER_CHR_BANKS[playerBankName(bank) ?? "CHR_SMALLMARIO"];
-    return [file.replace("mario", character), page];
+    return [file.replace("mario", character), page, 1];
   }
-  const castle = chrSet === "castle" || chrSet === "castle_end";
-  return [
-    undefined,
-    ["sprites_misc", 0],
-    [castle ? "sprites_castle" : "sprites_enemies", 0],
-    [castle ? "sprites_castle" : "sprites_enemies", chrSet === "castle_end" ? 2 : 1],
-    ["sprites_enemies", 2],
-    ["sprites_mouse", 0],
-    ["sprites_castle", 0],
-    ["sprites_castle", 1],
-  ][vram];
+  return [undefined, ["sprites_misc", 0, 1], ["sprites_enemy_sheet", 0, 16], undefined, undefined,
+    ["sprites_mouse", 0, 1]][vram];
 }
 
-function spritePage(vram, bank, chrSet, character) {
-  const [file, page] = spriteSource(vram, bank, chrSet, character);
-  return chr[file].subarray(page * 0x400, (page + 1) * 0x400);
+function spritePage(vram, bank, character) {
+  const source = spriteSource(vram, bank, character);
+  if (!source) return new Uint8Array(0x400);
+  const [file, page, pages] = source;
+  return chr[file].subarray(page * 0x400, (page + pages) * 0x400);
 }
 
 // Draws an 8x16 sprite: the even tile on top, a vertical flip swaps the halves too
 function drawSprite(image, page, sprite, x, y, palettes = currentColors().sprite_palettes) {
   const flipH = !!(sprite.attr & gfx.flipH), flipV = !!(sprite.attr & gfx.flipV);
-  const halves = [sprite.tile & 0x3e, (sprite.tile & 0x3e) + 1];
+  const halves = [sprite.tile & ~1, (sprite.tile & ~1) + 1];
   if (flipV) halves.reverse();
   const palette = palettes[sprite.palette];
   halves.forEach((t, half) => drawTile(image, page.subarray(t * 16, t * 16 + 16), palette, x, y + half * 8, flipH, flipV));
 }
 
 const metaspriteName = m => gfx.name(m);
-
-// The sheet the art is on, for vram 2-3
-const chrSetOf = entry => entry.chr ?? data.object_defaults[entry.object]?.chr ?? "enemies";
 
 const bankOf = entry => entry.bank ?? data.object_defaults[entry.object]?.bank;
 
@@ -234,7 +197,7 @@ function renderMetasprite({ entry, sprites }, bounds, look) {
   if (!sprites.length) return image;
   const palettes = look ? playerPreviewPalettes(look) : currentColors().sprite_palettes;
   for (const s of sprites) {
-    const page = spritePage(s.vram, bankOf(entry), chrSetOf(entry), look?.character);
+    const page = spritePage(s.vram, bankOf(entry), look?.character);
     drawSprite(image, page, s, s.x - left, s.y - top, palettes);
   }
   return image;
@@ -248,7 +211,7 @@ function metaspriteImage(name, object, look) {
 
 function playerPageImage(bank, character) {
   const image = blank(64, 64);
-  const page = spritePage(0, bank, undefined, character);
+  const page = spritePage(0, bank, character);
   const palettes = playerPreviewPalettes({ palette: character });
   for (let i = 0; i < 32; i++) {
     drawSprite(image, page, { tile: 2 * i, palette: 0, attr: 0 }, (i % 8) * 8, (i >> 3) * 16, palettes);
@@ -267,7 +230,7 @@ function bboxImage(object, box) {
   const right = Math.max(16, box.x + box.w + 1, ...sprites.map(s => s.x + 8));
   const bottom = Math.max(16, box.y + box.h + 1, ...sprites.map(s => s.y + 16));
   const image = blank(right - left, bottom - top);
-  for (const s of sprites) drawSprite(image, spritePage(s.vram, bankOf(entry), chrSetOf(entry)), s, s.x - left, s.y - top);
+  for (const s of sprites) drawSprite(image, spritePage(s.vram, bankOf(entry)), s, s.x - left, s.y - top);
   // Right and bottom are box.x + w and box.y + h, the values the collision code compares
   const dot = (x, y) => image.data.set([255, 0, 64, 255], ((y - top) * image.width + x - left) * 4);
   for (let x = box.x; x <= box.x + box.w; x++) { dot(x, box.y); dot(x, box.y + box.h); }
@@ -280,7 +243,7 @@ function spriteTileImage(entry, spec) {
   const defaults = data.object_defaults[entry.object] ?? {};
   const get = field => spec[field] ?? entry[field] ?? defaults[field] ?? 0;
   const image = blank(8, 16);
-  drawSprite(image, spritePage(get("vram"), bankOf(entry), chrSetOf(entry)), {
+  drawSprite(image, spritePage(get("vram"), bankOf(entry)), {
     tile: hexValue(spec.tile),
     attr: (spec.flip_h ? gfx.flipH : 0) | (spec.flip_v ? gfx.flipV : 0),
     palette: spec.force_palette ?? get("palette"),

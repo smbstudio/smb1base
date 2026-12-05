@@ -46,7 +46,7 @@ function buildErrors(json) {
   try {
     const { checkSettings, checkPlayerBanks } = new Function(loaderSource + "\nreturn { checkSettings, checkPlayerBanks };")();
     // The build checks banks in metasprite.s, where the CHR constants are known
-    checkPlayerBanks(checkSettings(JSON.parse(json)), chrBankDefines);
+    checkPlayerBanks(checkSettings(JSON.parse(json)), Object.keys(PLAYER_CHR_BANKS));
     const buildSets = new Function(landformSource + "\nreturn landformBuildSets;")();
     buildSets(data.landforms, new Set(data.metatiles.map(m => m.id)));
     return [];
@@ -107,11 +107,12 @@ function pickColor(anchor, value, set) {
   showPicker(anchor, colors);
 }
 
-const SPRITE_VRAM_MMC5_ONLY = [4, 6, 7];
+const SPRITE_VRAM_MMC5_ONLY = [4];
 const SPRITE_VRAM_MOUSE = 5;
 
-// The windows that can be chosen. current stays listed even if the build can't use it.
-const vramSlots = current => [0, 1, 2, 3, 4, 5, 6, 7].filter(v => v === current ||
+// The windows that can be chosen. current stays listed even if the build can't use it. 3, 6 and 7 show
+// packed enemy pages, which metasprites reach through the vram 2 sheet.
+const vramSlots = current => [0, 1, 2, 4, 5].filter(v => v === current ||
   (v !== SPRITE_VRAM_MOUSE || data.build.mouse.mouse_support) &&
   (data.build.general.mapper === "mmc5" || !SPRITE_VRAM_MMC5_ONLY.includes(v)));
 
@@ -123,45 +124,42 @@ function needsMouse(entry) {
 }
 
 // The part of the CHR files found in a sprite window
-function pageName(vram, bank, chrSet) {
-  const [file, page] = spriteSource(vram, bank, chrSet);
+function pageName(vram, bank) {
+  const source = spriteSource(vram, bank);
+  if (!source) return "no CHR file";
+  const [file, page, pages] = source;
   const hex = n => "$" + n.toString(16).toUpperCase().padStart(3, "0");
-  return `${file}.chr ${hex(page * 0x400)}-${hex(page * 0x400 + 0x3ff)}`;
+  return `${file}.chr ${hex(page * 0x400)}-${hex((page + pages) * 0x400 - 1)}`;
 }
 
-// One dropdown for the "vram", "bank" and "chr" of a metasprite or of an object's defaults
+// One dropdown for the "vram" and "bank" of a metasprite or of an object's defaults
 function vramSelect(value) {
   const object = value.object ?? Object.keys(data.object_defaults).find(k => data.object_defaults[k] === value);
   const base = value.object === undefined ? {} : data.object_defaults[object] ?? {};
-  const unset = value.vram === undefined && value.bank === undefined && value.chr === undefined;
+  const unset = value.vram === undefined && value.bank === undefined;
   const vram = value.vram ?? base.vram ?? 0;
   const bank = value.bank ?? base.bank;
-  const chrSet = chrSetOf({ ...value, object });
-  const baseChr = base.chr ?? "enemies";
-  // Only windows 2 and 3 have a choice of sheet
-  const sheets = v => v === 2 ? ["enemies", "castle"] : v === 3 ? ["enemies", "castle", "castle_end"] : [undefined];
-  const choice = (v, b, c) => {
+  const choice = (v, b) => {
     const page = v === 0 && b === undefined ? "current player bank"
-      : (v === 0 ? (PLAYER_CHR_BANKS[b]?.label ?? b) + ", " : "") + pageName(v, b, c);
-    return { vram: v, bank: b, chr: c, label: `vram ${v}: ${page}${v === 3 && c === "castle_end" ? " (after Bowser)" : ""}` };
+      : (v === 0 ? (PLAYER_CHR_BANKS[b]?.label ?? b) + ", " : "") + pageName(v, b);
+    return { vram: v, bank: b, label: `vram ${v}: ${page}` };
   };
-  const choices = vramSlots(vram).flatMap(v => v ? sheets(v).map(c => choice(v, undefined, c)) : [
+  const choices = vramSlots(vram).flatMap(v => v ? [choice(v)] : [
     // Player objects always load a bank, others draw with whichever one is loaded
     ...(data.object_defaults[object]?.bank === undefined ? [choice(0)] : []),
     ...Object.keys(PLAYER_CHR_BANKS).map(b => choice(0, b)),
   ]);
   // The bank only matters for the player in window 0
-  const matches = c => c.vram === vram && (vram !== 0 || c.bank === bank) && (c.chr === undefined || c.chr === chrSet);
-  if (!choices.some(matches)) choices.push(choice(vram, bank, chrSet));
+  const matches = c => c.vram === vram && (vram !== 0 || c.bank === bank);
+  if (!choices.some(matches)) choices.push(choice(vram, bank));
   const fallback = value.object === undefined ? "Not set"
-    : `Object default (${choice(base.vram ?? 0, base.bank, baseChr).label})`;
+    : `Object default (${choice(base.vram ?? 0, base.bank).label})`;
   const select = el("select", { onchange: () => {
     const picked = choices[select.selectedIndex - 1];
     // Leave out what the object defaults already provide. Kept keys stay where they are in the file.
     const put = (key, wanted) => { if (wanted === undefined) delete value[key]; else value[key] = wanted; };
     put("vram", picked && (value.object === undefined || picked.vram !== (base.vram ?? 0)) ? picked.vram : undefined);
     put("bank", picked && picked.bank !== base.bank ? picked.bank : undefined);
-    put("chr", picked?.chr !== undefined && picked.chr !== baseChr ? picked.chr : undefined);
     check(); draw();
   } }, el("option", { textContent: fallback }), ...choices.map(c => el("option", { textContent: c.label })));
   select.selectedIndex = unset ? 0 : choices.findIndex(matches) + 1;
@@ -173,15 +171,17 @@ function pickTile(anchor, entry, sprite) {
   $("picker")?.remove();
   const defaultVram = data.object_defaults[entry.object]?.vram ?? 0;
   const vramOf = () => sprite.vram ?? entry.vram ?? defaultVram;
-  const label = vram => `${pageName(vram, bankOf(entry), chrSetOf(entry))} (vram ${vram})`;
+  const label = vram => `${pageName(vram, bankOf(entry))} (vram ${vram})`;
   const grid = el("div", { className: "tiles-grid" });
   const select = el("select", {}, ...vramSlots(vramOf()).map(v => el("option", { value: v, textContent: label(v) })));
   select.value = vramOf();
-  // 8x16 sprites, so only the even tiles can be chosen
+  // 8x16 sprites, so only the even tiles can be chosen. vram 2 picks from the whole enemy sheet.
   const fill = () => {
     const vram = Number(select.value);
-    grid.replaceChildren(...Array.from({ length: 32 }, (_, i) => {
-      const tile = "$" + (i * 2).toString(16).toUpperCase().padStart(2, "0");
+    const sheet = vram === 2;
+    grid.classList.toggle("sheet", sheet);
+    grid.replaceChildren(...Array.from({ length: sheet ? 512 : 32 }, (_, i) => {
+      const tile = "$" + (i * 2).toString(16).toUpperCase().padStart(sheet ? 3 : 2, "0");
       const choice = button("", () => {
         $("picker").remove();
         sprite.tile = tile;
@@ -285,11 +285,12 @@ function showPicker(anchor, ...children) {
   picker.style.top = (above ? at.top - height : at.bottom + 4) - view.top + main.scrollTop + "px";
 }
 
-// A new sprite goes in the first free cell of a box two sprites wide, in the order the vertical flip expects
-function newSprite(sprites) {
+// A new sprite goes in the first free cell of a box two sprites wide, in the order the vertical flip expects.
+function newSprite(sprites, entry = {}) {
+  const tile = (entry.vram ?? data.object_defaults[entry.object]?.vram) === 2 ? "$000" : "$00";
   for (let i = 0; ; i++) {
     const x = (i % 2) * 8, y = 8 + (i >> 1) * 16;
-    if (!sprites.some(s => s.x === x && s.y === y)) return { tile: "$00", x, y };
+    if (!sprites.some(s => s.x === x && s.y === y)) return { tile, x, y };
   }
 }
 
@@ -646,12 +647,12 @@ function objectEditor(s, value) {
   }
 
   const missing = [];
-  // Metasprites and their defaults choose the window, bank and sheet together
+  // Metasprites and their defaults choose the window and bank together
   const paired = "vram" in s.properties && "bank" in s.properties;
-  if (paired) box.append(row("vram", { description: "Sprite VRAM window and what it shows. The sheet in windows 2-3 is for previews: the game picks it by area type." },
+  if (paired) box.append(row("vram", { description: "Sprite VRAM window. Window 2 tiles come from the enemy sheet and the build packs what each area needs into vram 2-3." },
     vramSelect(value), null, "VRAM / CHR"));
   for (const [key, childSchema] of Object.entries(s.properties)) {
-    if (paired && ["vram", "bank", "chr"].includes(key)) continue;
+    if (paired && ["vram", "bank"].includes(key)) continue;
     const child = resolve(childSchema, schema);
     // An object's draw select has a None choice, so the row is always shown and never removed
     const drawRow = currentTab === "objects" && key === "draw";
@@ -670,7 +671,7 @@ function objectEditor(s, value) {
     box.append(row("add field", {}, el("div", { className: "inline" }, ...missing.map(([key, child]) =>
       button("+ " + (child.title ?? title(key)), () => {
         if (key === "draw") setDraw(value, data.draw_methods[0].name);
-        else value[key] = key === "sprites" ? [newSprite([])] : makeDefault(child, schema);
+        else value[key] = key === "sprites" ? [newSprite([], value)] : makeDefault(child, schema);
         check(); draw();
       }, { className: "small", title: child.description ?? "" })))));
   }
@@ -698,7 +699,7 @@ function arrayEditor(s, parent, key) {
   const fixed = s.minItems !== undefined && s.minItems === s.maxItems;
   const redraw = () => { check(); draw(); };
   const add = () => {
-    const value = key === "sprites" ? newSprite(list) : makeDefault(items, schema);
+    const value = key === "sprites" ? newSprite(list, parent) : makeDefault(items, schema);
     if (items.properties?.id) value.id = Math.max(-1, ...list.map(v => v.id)) + 1;
     // The palette of a metatile is encoded in the id
     if (items.properties?.palette && items.properties?.top_left) value.palette = value.id >> 6;
@@ -1017,7 +1018,6 @@ async function load() {
       loaderSource += "\n" + await read(file);
     }
     landformSource = await read("src/gen/landform.js");
-    chrBankDefines = readChrBankDefines(await read("inc/constants.inc"));
     loadGraphics(await read("src/gen/chr_tools.js"), await read("src/gen/ldtk_gen.js"));
     await prepareChr();
     projectText = loadedProject;

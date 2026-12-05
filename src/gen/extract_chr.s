@@ -14,8 +14,6 @@
 .segment "SPRITES_MARIO"   :mem 0 :size $1000 :off 0 :out "chr/sprites_mario.chr"
 .segment "SPRITES_LUIGI"   :mem 0 :size $1000 :off 0 :out "chr/sprites_luigi.chr"
 .segment "SPRITES_MISC"    :mem 0 :size $1000 :off 0 :out "chr/sprites_misc.chr"
-.segment "SPRITES_ENEMIES" :mem 0 :size $1000 :off 0 :out "chr/sprites_enemies.chr"
-.segment "SPRITES_CASTLE"  :mem 0 :size $1000 :off 0 :out "chr/sprites_castle.chr"
 .segment "SPRITES_ENEMY_SHEET" :mem 0 :size $4000 :off 0 :out "chr/sprites_enemy_sheet.chr"
 
 .jsinput chrfiles, "chr/*.chr"
